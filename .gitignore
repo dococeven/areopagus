@@ -1,0 +1,36 @@
+# Private local files (plan §3.4): never committed
+local/
+.env
+.env.*
+!.env.example
+.forbidden-strings
+.governance.mk
+clients*.yaml
+clients*.yml
+.claude/settings.local.json
+
+# Databases
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# OS and editors
+.DS_Store

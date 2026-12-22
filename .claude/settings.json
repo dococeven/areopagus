@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./local/**)",
+      "Read(/local/**)",
+      "Edit(./local/**)",
+      "Edit(/local/**)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./.governance.mk)",
+      "Read(./.forbidden-strings)",
+      "Bash(* local/*)",
+      "Bash(* ./local/*)",
+      "Bash(* local)",
+      "Bash(*=local/*)",
+      "Bash(gh pr merge*)",
+      "Bash(git push * main*)",
+      "Bash(git push * HEAD:main*)",
+      "Bash(git push *:main*)",
+      "Bash(gh api *rulesets*)",
+      "Bash(gh api *branches/*/protection*)",
+      "Bash(gh ruleset *)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/save-plan.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

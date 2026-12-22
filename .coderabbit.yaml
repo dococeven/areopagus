@@ -1,0 +1,110 @@
+# CodeRabbit configuration for Areopagus.
+# The block between the policy-render markers is generated from
+# .github/guardrails/policy.toml by `make policy-render`; CI fails with
+# `policy_render_stale` when it differs. Edit the policy, not the block.
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    # BEGIN policy-render: generated from .github/guardrails/policy.toml by `make policy-render`; do not edit
+    - path: "src/**"
+      instructions: "[code] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/."
+    - path: "api/**"
+      instructions: "[code, sensitive] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/. This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "deploy/**"
+      instructions: "[code, sensitive] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/. This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".github/workflows/**"
+      instructions: "[code] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/."
+    - path: ".github/actions/**"
+      instructions: "[code] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/."
+    - path: "documentation/adr/**"
+      instructions: "[code] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/."
+    - path: "**/[Dd]ockerfile*"
+      instructions: "[code, sensitive] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/. This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "**/Containerfile*"
+      instructions: "[code, sensitive] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/. This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "**/*.[Dd]ockerfile"
+      instructions: "[code, sensitive] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/. This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "**/compose*.y*ml"
+      instructions: "[code, sensitive] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/. This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "**/docker-compose*.y*ml"
+      instructions: "[code, sensitive] This path is a `code` path (guard G3): the PR must reference a plan dossier under documentation/reviews/ for the same Story whose verdict is PASSED, or REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside the plan's scope and respects the ADRs in documentation/adr/. This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "src/areopagus/**"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "tests/contract/**"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "tests/security/**"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".github/**"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".devcontainer/**"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "scripts/**"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".claude/hooks/**"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".claude/settings.json"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".pre-commit-config.yaml"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".coderabbit.yaml"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".secrets.baseline"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "Makefile"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".python-version"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".gitignore"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: ".dockerignore"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "CLAUDE.md"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "pyproject.toml"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "uv.lock"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    - path: "documentation/process/COMMITTEE_CONTEXT.md"
+      instructions: "[sensitive] This path is a `sensitive` path (guard G5): the PR needs a committee pr_review recorded in a `committee_review` evidence block. Treat any change that weakens a control (authentication, egress, observability, the verdict rule, the guardrails, pinning, secret scanning, the deny rules) as a blocker unless an ADR change in the same PR justifies it. Flag any host name other than public documentation sites and example.invalid, any key, any cluster or namespace name, and any private string."
+    # END policy-render
+    - path: "documentation/adr/**"
+      instructions: >-
+        ADRs state decisions and invariants only; patterns, versions, parameters
+        and file formats belong in policy.toml, the design document or
+        configuration. Check that every invariant is either checkable in the
+        repository or marked *(process)* with its proof, that a change of an
+        ADR comes with documentation/adr/index.md and
+        documentation/process/COMMITTEE_CONTEXT.md (G4), and that a decision is
+        superseded by a new ADR rather than rewritten.
+    - path: "src/areopagus/engine/**"
+      instructions: >-
+        Check the A0016 rules: the graph is gate, expert x N (Send), screen,
+        gate, consolidate, screen, verdict, record; gate, screen and verdict
+        make no model call; only the verdict node writes the verdict, from
+        structured blockers by the versioned rule of A0014; record is
+        terminal; no node raises (failures are typed state routed to record);
+        no checkpointer; experts have no tools. An established expert blocker
+        must never lead to PASSED.
+    - path: "src/areopagus/model/**"
+      instructions: >-
+        Check the A0016 and A0017 rules: one ChatAnthropic construction point;
+        max_retries=0 and no retry wrapper; a spend reservation before every
+        call and a committed dispatch intent before any send; no LangSmith,
+        langchain_community or langgraph.prebuilt import; egress only to the
+        model API through the egress module.
+    - path: "**"
+      instructions: >-
+        Allowed hosts in this repository are public documentation sites in
+        citations, example.invalid in examples, and the registries and code
+        hosts that pins require (mcr.microsoft.com, pypi.org, github.com).
+        Flag any other host name, any key or token, any cluster, namespace or
+        registry name, any personal name or e-mail address, and any mention of
+        another private system. Never suggest a test that calls the real model
+        API or needs a real key.

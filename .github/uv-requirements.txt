@@ -1,0 +1,5 @@
+# uv, the environment and lockfile tool (plan fact 9). Installed in CI and the
+# devcontainer with: pip install --require-hashes --only-binary=:all: -r .github/uv-requirements.txt
+uv==0.14.0 \
+    --hash=sha256:db600d1278ae358b79cad74f956e1e147a9d234303dbf67c2749bb9f0446bb66 \
+    --hash=sha256:48006965143d897c13ea391911db5611305bddbfb87cd3703ee5ffe72515a471
