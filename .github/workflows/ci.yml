@@ -1,0 +1,99 @@
+# CI: repo-hygiene and qa (plan §3.2, "ci.yml in detail").
+# No publish permission, no push step; every third-party action pinned by SHA.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-hygiene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv and detect-secrets (hash-verified)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --require-hashes --only-binary=:all: -r .github/uv-requirements.txt
+          "$RUNNER_TEMP/tools/bin/pip" install --require-hashes -r .github/hygiene-requirements.txt
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: actions_unpinned
+        if: ${{ !cancelled() }}
+        run: python3 scripts/hygiene.py actions-unpinned
+      - name: publish_permission
+        if: ${{ !cancelled() }}
+        run: python3 scripts/hygiene.py publish-permission
+      - name: adr_index
+        if: ${{ !cancelled() }}
+        run: python3 scripts/hygiene.py adr-index
+      - name: script_tests
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s scripts/tests -t . -v
+      - name: policy_render_stale
+        if: ${{ !cancelled() }}
+        run: python3 scripts/hygiene.py policy-render
+      - name: secrets_scan
+        if: ${{ !cancelled() }}
+        run: python3 scripts/hygiene.py secrets-scan
+      - name: private_files
+        if: ${{ !cancelled() }}
+        run: python3 scripts/hygiene.py private-files
+      - name: code_without_pyproject
+        if: ${{ !cancelled() }}
+        run: python3 scripts/hygiene.py code-without-pyproject
+      - name: pin check
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check_pins.py
+
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Detect project
+        id: detect
+        run: |
+          if [ ! -f pyproject.toml ] && [ ! -d src ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=qa skipped::no pyproject.toml and no src/ yet (until Story B1)"
+            echo "qa skipped: no pyproject.toml and no src/ yet (until Story B1)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: ${{ steps.detect.outputs.skip == 'false' }}
+        with:
+          python-version-file: .python-version
+      - name: Install uv (hash-verified)
+        if: ${{ steps.detect.outputs.skip == 'false' }}
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/uv-requirements.txt
+      - name: uv sync --locked
+        id: sync
+        if: ${{ steps.detect.outputs.skip == 'false' }}
+        run: uv sync --locked
+      - name: ruff check
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run --locked ruff check
+      - name: ruff format --check
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run --locked ruff format --check
+      - name: mypy --strict
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run --locked mypy --strict src tests
+      - name: pytest
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run --locked pytest

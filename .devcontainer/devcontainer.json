@@ -1,0 +1,15 @@
+{
+  "name": "areopagus",
+  "image": "mcr.microsoft.com/devcontainers/python:3.3.4-3.14-trixie@sha256:80dc8003934b4b734ae187a979a357a1985bf95e2ea2ec23ae39006679e5882f",
+  "postCreateCommand": "bash -c 'set -euo pipefail; python3 -m pip install --user --require-hashes --only-binary=:all: -r .github/uv-requirements.txt; want=$(cat .python-version); have=$(python3 -c \"import platform; print(platform.python_version())\"); if [ \"$have\" != \"$want\" ]; then echo \"event=devcontainer_refused reason=python_version_mismatch have=$have want=$want\" >&2; exit 1; fi; echo \"python $have, $(python3 -m uv --version)\"'",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "ms-python.mypy-type-checker",
+        "editorconfig.editorconfig"
+      ]
+    }
+  }
+}

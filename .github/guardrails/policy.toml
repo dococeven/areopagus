@@ -1,0 +1,219 @@
+# Areopagus guardrail policy: the single declarative source of the PR guardrails
+# (G1-G6), the path categories, the evidence-block schema and the allowed
+# dependencies (ADR A0006). Read by scripts/guardrails.py, scripts/check_pins.py
+# and scripts/hygiene.py; rendered into .coderabbit.yaml by `make policy-render`.
+# Documents link to this file instead of copying it.
+#
+# This file is a `sensitive` path: changing it needs a committee pr_review (G5),
+# and changing an allowed-dependency list also needs an ADR change (G4).
+
+[policy]
+version = 1
+
+# ---------------------------------------------------------------------------
+# Identifiers
+# ---------------------------------------------------------------------------
+[identifiers]
+story_id = 'CVN-N[0-9]{3}-[A-Z]{2}-S[0-9]{2}'
+pr_types = ["feat", "fix", "docs", "chore", "refactor", "test", "ci", "build", "perf", "revert"]
+
+# ---------------------------------------------------------------------------
+# Path categories. A changed path is matched in every form it takes in the PR:
+# added, modified, deleted, and both the old and new name of a rename or copy.
+# A category matches a path if the path starts with one of `prefixes`, equals
+# one of `files`, or (with containers = true) matches a container pattern.
+# ---------------------------------------------------------------------------
+[paths]
+# Container files at any depth (regular expressions, Python `re` syntax).
+container_patterns = [
+  '(^|/)([Dd]ockerfile|Containerfile)[^/]*$',
+  '(^|/)[^/]*\.[Dd]ockerfile$',
+  '(^|/)(docker-)?compose[^/]*\.ya?ml$',
+]
+# The same files as CodeRabbit globs (used only by `make policy-render`).
+container_globs = [
+  "**/[Dd]ockerfile*",
+  "**/Containerfile*",
+  "**/*.[Dd]ockerfile",
+  "**/compose*.y*ml",
+  "**/docker-compose*.y*ml",
+]
+
+[paths.code]
+# G3: a PR that changes one of these paths references an approved plan dossier.
+description = "Code, interfaces, deployment, workflows and ADRs"
+prefixes = [
+  "src/",
+  "api/",
+  "deploy/",
+  ".github/workflows/",
+  ".github/actions/",
+  "documentation/adr/",
+]
+files = []
+containers = true
+review_instructions = """
+This path is a `code` path (guard G3): the PR must reference a plan dossier \
+under documentation/reviews/ for the same Story whose verdict is PASSED, or \
+REJECTED/INCONCLUSIVE with a complete waiver. Check that the change stays inside \
+the plan's scope and respects the ADRs in documentation/adr/."""
+
+[paths.sensitive]
+# G5: a PR that changes one of these paths carries a valid evidence block.
+description = "The whole package, critical-control tests and every control file"
+prefixes = [
+  "src/areopagus/",
+  "tests/contract/",
+  "tests/security/",
+  "api/",
+  "deploy/",
+  ".github/",
+  ".devcontainer/",
+  "scripts/",
+  ".claude/hooks/",
+]
+files = [
+  ".claude/settings.json",
+  ".pre-commit-config.yaml",
+  ".coderabbit.yaml",
+  ".secrets.baseline",
+  "Makefile",
+  ".python-version",
+  ".gitignore",
+  ".dockerignore",
+  "CLAUDE.md",
+  "pyproject.toml",
+  "uv.lock",
+  "documentation/process/COMMITTEE_CONTEXT.md",
+]
+containers = true
+review_instructions = """
+This path is a `sensitive` path (guard G5): the PR needs a committee pr_review \
+recorded in a `committee_review` evidence block. Treat any change that weakens a \
+control (authentication, egress, observability, the verdict rule, the guardrails, \
+pinning, secret scanning, the deny rules) as a blocker unless an ADR change in \
+the same PR justifies it. Flag any host name other than public documentation \
+sites and example.invalid, any key, any cluster or namespace name, and any \
+private string."""
+
+# ---------------------------------------------------------------------------
+# Rules
+# ---------------------------------------------------------------------------
+[rules]
+# Labels that exempt a PR from G1 and G2 only. No label, variable or file
+# disables G3-G6 (scripts/tests/test_rules.py asserts it).
+exemption_labels = ["docs", "chore", "trivial"]
+exempt_rules = ["G1", "G2"]
+
+[rules.G1]
+summary = "PR title is `type(STORY-ID): summary`"
+
+[rules.G2]
+summary = "Body has `Story: <id>` equal to the title's id, and `Closes #<n>` or `Refs #<n>`"
+
+[rules.G3]
+summary = "A `code` change references an approved plan dossier of the same Story"
+dossier_dir = "documentation/reviews/"
+# The PR body names the plan dossier on a line `Plan: <path>`.
+body_field = "Plan"
+
+[rules.G4]
+summary = "ADR changes update the index and the committee context; dependency-list changes come with an ADR"
+adr_pattern = '^documentation/adr/A[0-9]+[^/]*\.md$'
+adr_companions = ["documentation/adr/index.md", "documentation/process/COMMITTEE_CONTEXT.md"]
+
+[rules.G5]
+summary = "A `sensitive` change has a valid committee evidence block"
+
+[rules.G6]
+summary = "A dependency change has a non-empty `## Dependencies` section"
+files = ["pyproject.toml", "uv.lock"]
+section = "Dependencies"
+
+# ---------------------------------------------------------------------------
+# Dossiers, verdicts and waivers (ADR A0012)
+# ---------------------------------------------------------------------------
+[dossier]
+# The verdict block starts at the last line that is exactly this heading.
+# `dossier_sha256` is the SHA-256 of the UTF-8 text before that line.
+verdict_heading = "## Verdict"
+story_line = '^\*\*Story\*\*: `(?P<id>[^`]+)`'
+verdict_line = '^\*\*Verdict\*\*: `(?P<verdict>PASSED|REJECTED|INCONCLUSIVE)`'
+# A complete waiver: date · blocker ids or "INCONCLUSIVE" · reason.
+waiver_line = '^\*\*Waiver\*\*: (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}) · (?P<items>[^·]*\S[^·]*) · (?P<reason>.*\S.*)$'
+
+# ---------------------------------------------------------------------------
+# Evidence block (G5), written by the committee-review skill in the PR body
+# as a fenced ```yaml block whose first key is `committee_review:`.
+# ---------------------------------------------------------------------------
+[evidence]
+root_key = "committee_review"
+review_type = "pr_review"
+verdicts = ["PASSED", "REJECTED", "INCONCLUSIVE"]
+
+[evidence.fields]
+session_id = '^[0-9a-f]{8}$'
+review_type = '^pr_review$'
+story_id = '^CVN-N[0-9]{3}-[A-Z]{2}-S[0-9]{2}$'
+reviewed_base_sha = '^[0-9a-f]{40}$'
+reviewed_head_sha = '^[0-9a-f]{40}$'
+dossier = '^documentation/reviews/[A-Za-z0-9._-]+\.md$'
+dossier_sha256 = '^[0-9a-f]{64}$'
+verdict = '^(PASSED|REJECTED|INCONCLUSIVE)$'
+reviewed_at = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?Z$'
+
+# ---------------------------------------------------------------------------
+# Repository hygiene (ci.yml, repo-hygiene job)
+# ---------------------------------------------------------------------------
+[hygiene]
+# Tracked files that must never exist (private_files; also the
+# forbidden-local-files pre-commit hook).
+private_file_patterns = [
+  '(^|/)local/',
+  '(^|/)clients[^/]*\.ya?ml$',
+  '(^|/)\.env$',
+  '(^|/)\.env\.(?!example$)[^/]+$',
+  '\.(sqlite|sqlite3|db)(-wal|-shm|-journal)?$',
+]
+# Workflow content that would give the repository a publishing path
+# (publish_permission).
+publish_patterns = [
+  'packages:\s*write',
+  'id-token:\s*write',
+  'permissions:\s*write-all',
+  '\bdocker\s+push\b',
+  '\bgit\s+push\b',
+  '\b(twine|uv|poetry|npm)\s+publish\b|\btwine\s+upload\b',
+  '\bgh\s+release\s+(create|upload)\b',
+]
+
+# ---------------------------------------------------------------------------
+# Dependencies (ADR A0006 invariant 5). A direct runtime dependency is a
+# distribution that provides a module imported by `src/`, or the server process
+# that runs it; the standard library and `areopagus` itself are excluded.
+# Changing either list needs an ADR change in the same PR (G4).
+# ---------------------------------------------------------------------------
+[dependencies]
+registry = "https://pypi.org/simple"
+allowed_runtime = [
+  "langgraph",
+  "langchain-core",
+  "langchain-anthropic",
+  "anthropic",
+  "httpx",
+  "pydantic",
+  "fastapi",
+  "starlette",
+  "uvicorn",
+  "opentelemetry-api",
+  "opentelemetry-sdk",
+  "opentelemetry-exporter-otlp-proto-http",
+  # Only in src/areopagus/observability/tracing_policy.py, to disable tracing (A0016).
+  "langsmith",
+]
+allowed_development = [
+  "ruff",
+  "mypy",
+  "pytest",
+  "hypothesis",
+]

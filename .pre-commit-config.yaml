@@ -1,0 +1,50 @@
+# pre-commit hooks (plan §3.2). Third-party hooks pinned by commit SHA, tag in
+# the comment. Install with `make hooks`.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: 01886c8a910c64595c47f186ca1ffc0b77fa5458 # frozen: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: [--baseline, .secrets.baseline]
+
+  - repo: local
+    hooks:
+      - id: forbidden-local-files
+        name: forbidden-local-files (local/, clients*.y*ml, .env, databases)
+        entry: python3 scripts/hygiene.py private-files
+        language: system
+      - id: forbidden-strings
+        name: forbidden-strings (fails closed without .forbidden-strings)
+        entry: scripts/check_forbidden_strings.sh
+        language: script
+      - id: lint
+        name: lint (ruff; skipped while neither pyproject.toml nor src/ exists)
+        entry: >-
+          bash -c 'if [ ! -f pyproject.toml ] && [ ! -d src ]; then
+          echo "lint skipped: no pyproject.toml and no src/ (until Story B1)"; exit 0; fi;
+          uv run --locked ruff check && uv run --locked ruff format --check'
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: typecheck
+        name: typecheck (mypy --strict; skipped while neither pyproject.toml nor src/ exists)
+        entry: >-
+          bash -c 'if [ ! -f pyproject.toml ] && [ ! -d src ]; then
+          echo "typecheck skipped: no pyproject.toml and no src/ (until Story B1)"; exit 0; fi;
+          uv run --locked mypy --strict src tests'
+        language: system
+        pass_filenames: false
+        always_run: true
