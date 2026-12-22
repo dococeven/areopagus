@@ -1,6 +1,6 @@
 # Plan — `CVN-N017-EA-S01` — Governance layer of the Areopagus repository
 
-**Story**: `CVN-N017-EA-S01` (Epic A — Foundation, Story A1) · **wp**: `wp#<n>` · **Issue**: #3 · **Date**: 2026-12-15 · **Revision**: 6 (2026-12-22)
+**Story**: `CVN-N017-EA-S01` (Epic A — Foundation, Story A1) · **wp**: `wp#287` · **Issue**: #3 · **Date**: 2026-12-15 · **Revision**: 6 (2026-12-22)
 
 > `wp#<n>` is filled when the owner has created the work package. Every point where this plan departs from the Areopagus framing dossier (revision 2) is marked **[DEPARTURE Dn]** and listed in §10.
 >
