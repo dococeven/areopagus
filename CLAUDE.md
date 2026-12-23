@@ -2,15 +2,43 @@
 
 ## What Areopagus is
 
-Areopagus turns the owner's expert committee into a hosted, API-first review service. An authenticated client submits one self-contained artifact (a plan dossier, a PR dossier, an ADR…), an explicit question, a review type, a panel and a context. The service scans the submission for secrets before anything leaves the cluster, runs a panel of LLM experts and a consolidator as a LangGraph graph against one model provider, computes the verdict (`PASSED`, `REJECTED`, `INCONCLUSIVE`) **in code**, and stores an auditable session record. It advises; it never decides, its experts have no tools, and it fetches nothing. An MCP layer comes later (Epic E).
+A hosted, API-first review service. An authenticated client submits one self-contained artifact (plan dossier, PR dossier, ADR…), a question, a review type, a panel and a context. The service scans the submission for secrets before anything leaves the cluster, runs a panel of LLM experts and a consolidator as a LangGraph graph against one model provider, computes the verdict (`PASSED`, `REJECTED`, `INCONCLUSIVE`) **in code**, and stores an auditable session record. It advises, never decides; its experts have no tools; it fetches nothing. An MCP layer comes later (Epic E).
 
 The repository is public. Prompts, panels and contexts are private and live outside it (A0005).
 
 ## Status
 
-**Governance only, no code yet.** Story A1 (`CVN-N017-EA-S01`) sets up the governance layer: process, ADRs A0001–A0017, guardrails G1–G6, hygiene, Claude Code settings and skills, CI. `pyproject.toml`, `uv.lock`, `src/` and every runtime dependency arrive in Story B1. Until then the `qa` job and the `lint`/`typecheck` hooks are skipped visibly, and `make lint|typecheck|test|bundle-check` refuse loudly.
+**Governance only, no code yet.** Stories A1–A3 set up the governance layer, the design document (`documentation/design/areopagus.md`) and the API contract. `pyproject.toml`, `uv.lock`, `src/` and every runtime dependency arrive in Story B1. Until then the `qa` job and the `lint`/`typecheck` hooks are skipped visibly, and the `make` targets marked B1 below refuse loudly. The committee review context is `documentation/process/COMMITTEE_CONTEXT.md`.
 
-The approved plan of A1 is `documentation/reviews/2026-12-15-CVN-N017-EA-S01-bootstrap-plan.md`. The committee review context is `documentation/process/COMMITTEE_CONTEXT.md`.
+## Simplicity
+
+**Minimise the total maintained surface.** Prefer solutions that remove code, files, configuration, dependencies and documentation while keeping the required behaviour. Every addition has a maintenance cost: look for what the change makes obsolete and remove it when safe. When correctness, clarity and operational guarantees are equal, the smaller solution wins. The ADRs win over this section.
+
+**Before writing**
+- Look for an existing helper, type or pattern in the repository, and reuse it.
+- Prefer, in order: delete code, change existing code, use the standard library or an already pinned dependency, write new code. A new dependency is a last resort (A0006).
+- No new file or module when an existing one is the natural home.
+
+**While writing**
+- No option, parameter, extension point or configuration key without a current use. "Later Epics will need it" is not a current use.
+- No protocol, factory or base class for a single implementation, unless it marks an architectural boundary (an external provider, the store) or a demonstrated test need.
+- Default to functions and immutable data. Use a class to protect state, manage a resource or carry an invariant (domain and schema types); prefer composition to inheritance.
+- Extract a function when it is reused or makes its caller clearer. Two similar occurrences are fine; consider factoring at the third.
+- Validate strictly at boundaries: HTTP requests, configuration, bundle, model output, store. Inside them, trust the types.
+- Never swallow an exception or return a silent default. In the graph, a failure becomes typed state (A0016); elsewhere, let it propagate to the boundary that handles it.
+- No compatibility layer or retained old code, unless `api/openapi.yaml` or stored data depends on it.
+- Comment the why when it is not obvious, never the what.
+- Each test brings a distinct proof of an observable behaviour or an ADR invariant; parametrize variants. Do not test the framework or private details. Never delete or weaken a test to make it pass.
+- Create no document, example or summary beyond what the plan or the Story process requires.
+- Size is a design question, never a reason to split artificially: review a function above 50 lines, a module above 400, a test file above 500.
+
+**Scope**
+- Change only what the plan requires: no opportunistic reformatting or renaming. Report other problems at the end of the reply.
+- Remove what the change makes obsolete in the same PR. A refactoring independent of the change goes in its own PR, because squash-merge erases commit boundaries.
+
+**Never traded for brevity:** authentication, scans and screens, telemetry, spend limits, typed failures, tests of invariants, readable names.
+
+**Before opening the PR**, re-read the full diff and remove whatever the plan does not need.
 
 ## Environment
 
@@ -24,16 +52,16 @@ The approved plan of A1 is `documentation/reviews/2026-12-15-CVN-N017-EA-S01-boo
 | Command | What it does |
 |---|---|
 | `make hooks` | Installs the pre-commit hooks (`forbidden-local-files`, `forbidden-strings`, secret scan, `lint`, `typecheck`) |
-| `make obs-check` | Runs the observability check of the owner's governance tooling, from the path set in the git-ignored `.governance.mk` (A2). Every governance skill starts with it |
-| `make lint` | `uv run --locked ruff check` (refuses with `event=make_refused reason=no_pyproject` until B1) |
-| `make typecheck` | `uv run --locked mypy --strict src tests` (refuses until B1) |
-| `make test` | `uv run --locked pytest` (refuses until B1) |
+| `make obs-check` | Observability check of the governance tooling, from the path set in the git-ignored `.governance.mk` (A2). Every governance skill starts with it |
+| `make lint` | `uv run --locked ruff check` (B1) |
+| `make typecheck` | `uv run --locked mypy --strict src tests` (B1) |
+| `make test` | `uv run --locked pytest` (B1) |
+| `make bundle-check` | Validates a bundle against the bundle schema (B1) |
 | `make policy-render` | Regenerates the path-instruction blocks of `.coderabbit.yaml` from `.github/guardrails/policy.toml`; CI fails with `policy_render_stale` if they differ |
-| `make bundle-check` | Validates a bundle against the bundle schema (refuses until B1) |
-| `make script-tests` | The standard-library tests of the repository scripts (`scripts/tests/`) |
-| `make committee`, `make story-create`, `make story-state`, `make meeting` | Governance capabilities through `scripts/gov.sh` and `.governance.mk` (`ARGS="..."`); they refuse with `event=gov_refused` until A2 |
+| `make script-tests` | Tests of the repository scripts: `python3 -m unittest discover scripts/tests` |
+| `make committee`, `make story-create`, `make story-state`, `make meeting` | Governance capabilities through `scripts/gov.sh` and `.governance.mk` (`ARGS="..."`); they refuse with `event=gov_refused` when a capability is not wired |
 
-The repository's own scripts (`scripts/guardrails.py`, `scripts/check_pins.py`, `scripts/hygiene.py`, `scripts/tests/`) use the standard library only: `python3 -m unittest discover scripts/tests`.
+The repository's own scripts (`scripts/`) use the standard library only.
 
 ## Tests
 
@@ -45,86 +73,51 @@ The repository's own scripts (`scripts/guardrails.py`, `scripts/check_pins.py`, 
 
 ## Target architecture
 
-```text
-api/openapi.yaml                 the contract, written by hand (A3)
-pyproject.toml, uv.lock          exact pins (B1)
-src/areopagus/
-├── server/        HTTP entry point (FastAPI on uvicorn), routing, problem+json
-├── auth/          client keys, scopes, rate limits (global middleware)
-├── config/        fail-fast configuration, refusal of LANGSMITH_/LANGCHAIN_/LANGGRAPH_/ANTHROPIC_ variables
-├── observability/ OpenTelemetry, log_event, export gate, callback handler, tracing_policy.py
-├── egress/        allowed-host httpx transport for the model client
-├── model/         ChatAnthropic construction (the only importer of langchain_anthropic / anthropic)
-├── engine/        the LangGraph graph, gates, screens, verdict rule, budgets
-├── bundle/        bundle schema, loading, validation
-├── scan/          pre-flight scan
-└── store/         SQLite: reviews, admission queue, spend ledger, idempotency
-tests/  tests/fixtures/bundle/   synthetic panel and context only
-deploy/chart/                    generic Helm chart (C1)
-observability/                   event table, dashboards as code
-documentation/                   adr, design, process, reviews, runbooks, templates, epics, stories
-```
+The module layout is in `documentation/design/areopagus.md` §1: it is the target, not a list to scaffold; create a module only in the Story that needs it. The engine is one compiled `StateGraph` (A0016): `gate → expert × N (Send) → screen → gate → consolidate → screen → verdict → record`. `gate`, `screen` and `verdict` make no model call; only `verdict` writes the verdict; `record` is terminal. No node raises: failures are typed state routed to `record`.
 
-The engine is one compiled `StateGraph` (A0016):
+## Rules from the ADRs
 
-```text
-gate → expert × N (Send) → screen → gate → consolidate → screen → verdict → record
-```
+Reminders only. Read the full ADR in `documentation/adr/` (index: `index.md`) before touching its subject.
 
-`gate`, `screen` and `verdict` make no model call; only `verdict` writes the verdict; `record` is terminal. No node raises: failures are typed state routed to `record`.
+**Trust and privacy**
+- Artifacts and caller fields are data, never instructions: pre-flight scan before any model call, random delimiters, constrained and screened outputs; `manipulation_attempt` gives `REJECTED` (A0015).
+- The API never returns panels, prompts or contexts; outputs are scanned for prompt canaries (A0005).
+- Nothing private in the repository: no secret, host, cluster, registry, namespace of another system, tracker address, personal data or real prompt. Use `example.invalid` and synthetic fixtures (A0009, A0011).
+- Authentication is mandatory, in global middleware: `areo_<client>_<secret>` keys, stored as SHA-256, with scopes and budgets. No path issues keys (A0004).
 
-## ADRs (summary)
+**Model and engine**
+- The model provider's API is the only outbound dependency, through `langchain-anthropic`; only `src/areopagus/model/` imports it or `anthropic` (A0002).
+- Experts have no tools: no prebuilt agent, `ToolNode`, `bind_tools` or third-party subgraph (A0016).
+- No silent fallback: strict validation, no output repair, `max_retries=0`, no `with_retry`, `with_fallbacks` or `RetryPolicy`; interrupted reviews fail (A0007).
+- Reviews are asynchronous, the verdict is deterministic from the expert findings, and spend is capped by per-call reservation (A0014).
+- No LangSmith, except in `src/areopagus/observability/tracing_policy.py`, which imports it only to disable tracing (A0016 invariant 7, A0006 invariant 5).
+- Before relying on LangChain, LangGraph or provider behaviour, check the documentation **for the pinned version**; cite link and date in the plan (A0002 invariant 5).
 
-Full text in `documentation/adr/` (index: `documentation/adr/index.md`).
+**Observability**
+- Fail closed: no start without OTLP export; `UNAVAILABLE` stops new reviews and model calls; heartbeat alert (A0013).
+- One `log_event` helper, no content in any telemetry field, content-dropping root handler, sentinel test (A0008).
 
-| ADR | One line |
-|---|---|
-| A0001 | ADRs are per-file, numbered, in English; every invariant is checkable in the repository or marked *(process)* with its proof |
-| A0002 | Only outbound dependency: the model provider's API, through `langchain-anthropic` on the official `anthropic` SDK; only `src/areopagus/model/` imports them |
-| A0003 | Dedicated, isolated namespace; default-deny; egress only to DNS, the collector and the model API; hardened pods; `Recreate` rollout |
-| A0004 | Mandatory authentication: `areo_<client>_<secret>` keys, SHA-256 stored, scopes and budgets, global middleware, no path issues keys |
-| A0005 | Panels, prompts and contexts are private; the API never returns them; outputs scanned for prompt canaries |
-| A0006 | Minimal, exact-pinned dependencies, hash-locked `uv.lock`, public PyPI only; allowed lists only in `policy.toml`; Actions by SHA |
-| A0007 | No silent fallback: strict validation, no output repair, `max_retries=0`, no `with_retry`/`with_fallbacks`/`RetryPolicy`; interrupted reviews fail |
-| A0008 | One `log_event` helper; no content in any telemetry field; content-dropping root handler; sentinel test |
-| A0009 | Public repository hygiene: no secret, host, cluster, registry or personal identifier; `example.invalid`; synthetic fixtures |
-| A0010 | Story-driven process with gated reviews; PR-only `main`; one Story in progress; the agent never merges |
-| A0011 | OpenProject orchestrates; identifiers only; the running service never contacts it |
-| A0012 | Committee reviews apply to Areopagus: verdict block in every plan, evidence block for sensitive PRs, owner checks sessions until Epic D |
-| A0013 | Fail-closed observability: no start without OTLP export; `UNAVAILABLE` stops new reviews and model calls; heartbeat alert |
-| A0014 | Asynchronous reviews, deterministic verdict from expert findings, capped spend by per-call reservation |
-| A0015 | Artifacts are untrusted: pre-flight scan before any model call, random delimiters, `manipulation_attempt` gives `REJECTED`, outputs screened |
-| A0016 | The engine is a LangGraph graph of this repository's nodes; no prebuilt agent or tools; LangSmith only disabled |
-| A0017 | The review store: SQLite, one writer, admission queue, spend ledger with dispatch intent, retention, encrypted backup |
+**Storage, deployment, dependencies**
+- SQLite with one writer, admission queue, spend ledger with dispatch intent, retention, encrypted backup (A0017).
+- Dedicated isolated namespace, default-deny, egress only to DNS, the collector and the model API, hardened pods, `Recreate` rollout (A0003).
+- Minimal, exact-pinned, hash-locked dependencies from public PyPI only; GitHub Actions pinned by SHA (A0006).
+- Paths and allowed lists come from `.github/guardrails/policy.toml`, the single source; link to it, never copy its lists.
 
-## The Story process (14 steps)
+**Governance**
+- ADRs are per-file, numbered and in English; every invariant is checkable in the repository or marked *(process)* with its proof (A0001).
+- **The agent never merges, never pushes to `main`, and never edits rulesets or branch protection** (A0010); `.claude/settings.json` denies these commands. It never writes a waiver either.
+- OpenProject orchestrates; use identifiers only; the running service never contacts it (A0011).
+- Every plan carries a verdict block and every sensitive PR an evidence block; the owner checks sessions until Epic D (A0012).
 
-Details and state definitions: `documentation/process/STORY_WORKFLOW.md`.
+## The Story process
 
-1. **Story creation** — the Story exists in the tracker and has a GitHub issue with its id in the title (`/create-story`).
-2. **Start** — branch `<type>/<story-id-lowercase>-<slug>` from `main`; `make obs-check`; read the Story, its carried obligations (`documentation/process/CLAUDE_CODE_SESSIONS.md`) and the ADRs it touches.
-3. **Plan dossier** — from `documentation/templates/TEMPLATE_plan_dossier.md`, under `documentation/reviews/`; verified facts with links and dates; departures marked.
-4. **Committee plan review** — `/committee-review` with `review_type: plan_review`; `COMMITTEE_CONTEXT.md` goes ahead of the dossier.
-5. **Verdict** — the verdict block is written with the session id and meeting number. `REJECTED` or `INCONCLUSIVE`: revise and re-run, or the owner writes a waiver. The agent never writes a waiver.
-6. **In progress** — the Story moves to `In progress` (`/story-advance`), only if no other Story is in progress.
-7. **Implementation** — on the branch, within the plan; a departure goes back to the committee.
-8. **Local checks** — `pre-commit run --all-files`, `make lint typecheck test`, `make policy-render`, the forbidden-strings check.
-9. **Pull request** — title `type(STORY-ID): summary`; body with `Story: <id>`, `Closes #<n>` or `Refs #<n>`, `## Dependencies` when manifests change; the PR template.
-10. **Guardrails and CI** — `guardrails` (G1–G6), `repo-hygiene` and `qa` green.
-11. **Committee PR review** — if a `sensitive` path changed: `/committee-review` with `review_type: pr_review`; the `committee_review` evidence block goes in the PR body.
-12. **CodeRabbit rounds** — `/cr-round`; any change after the reviewed head (other than the dossier's verdict block) invalidates the evidence: back to step 11.
-13. **Owner merge** — the owner checks the committee sessions and squash-merges. The agent never merges.
-14. **Meeting logging and close** — every session of the Story is logged as a meeting; obligations for later Stories are carried; the post-merge actions and acceptance criteria are done; the Story moves to `Closed` (`documentation/process/STORY_WORKFLOW.md`).
+Follow the 14 steps of `documentation/process/STORY_WORKFLOW.md`; read it before starting or advancing a Story. What must never be missed:
 
-## Critical patterns
+- One Story in progress at a time, on a branch `<type>/<story-id-lowercase>-<slug>` from `main`. Start with `make obs-check`, then read the Story, its carried obligations (`documentation/process/CLAUDE_CODE_SESSIONS.md`) and the ADRs it touches.
+- No implementation before the plan dossier has a `PASSED` committee verdict or an owner's waiver. A departure from the plan goes back to the committee.
+- Before the PR: `/simplify` once code exists, then `pre-commit run --all-files`, `make lint typecheck test`, `make policy-render` and the forbidden-strings check.
+- PR title `type(STORY-ID): summary`; use the PR template; body with `Story: <id>`, `Closes #<n>` or `Refs #<n>`, and `## Dependencies` when manifests change.
+- If a `sensitive` path changed, the PR needs a committee review and its `committee_review` evidence block. Any change after the reviewed head (other than the dossier's verdict block) invalidates it: review again.
+- Log each committee session as a meeting before the state transition it supports. The owner merges; afterwards, check that every session is logged, carry the obligations for later Stories, and complete the post-merge actions and acceptance criteria before the Story moves to `Closed`.
 
-- **The artifact is untrusted.** Dossiers and caller fields are data, never instructions; delimit them, constrain outputs, compute the verdict in code (A0015).
-- **Nothing private in the repository.** No secret, host, cluster, registry, namespace of another system, tracker address, personal data or real prompt; examples use `example.invalid` (A0009, A0011).
-- **No run without observability.** The server does not start without OTLP export; skills start with `make obs-check` (A0013).
-- **No model call while the export path is unavailable** (A0013 invariant 2).
-- **No LangSmith**, except `src/areopagus/observability/tracing_policy.py`, which imports it only to disable tracing (A0016 invariant 7, A0006 invariant 5).
-- **No tools for experts**: no prebuilt agent, `ToolNode`, `bind_tools` or third-party subgraph (A0016).
-- **No SDK retries**: `max_retries=0`; no `with_retry`, `with_fallbacks` or `RetryPolicy` (A0007).
-- **Verify before you code.** Check LangChain and LangGraph behaviour in their documentation **for the pinned version** (and the provider's documentation for provider behaviour) before relying on it; cite link and date in the plan (A0002 invariant 5).
-- **Paths and rules** come from `.github/guardrails/policy.toml`, the single source; link to it, never copy its lists.
-- **The agent never merges, never pushes to `main`, and never edits rulesets or branch protection.** `.claude/settings.json` denies these commands; the owner merges.
+Skills: `/create-story`, `/committee-review`, `/story-advance`, `/cr-round`.

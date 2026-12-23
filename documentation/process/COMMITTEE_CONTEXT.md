@@ -1,6 +1,6 @@
 # Areopagus — committee review context
 
-**Context**: `areopagus` · **Version**: 8 · **Date**: 2026-12-23 · **Source**: framing dossier revision 2, plan of `CVN-N017-EA-S01` revision 6, plan of `CVN-N017-EA-S02` revision 2 and plan of `CVN-N017-EA-S03` revision 3; design document `documentation/design/areopagus.md`
+**Context**: `areopagus` · **Version**: 9 · **Date**: 2026-12-23 · **Source**: framing dossier revision 2, plan of `CVN-N017-EA-S01` revision 6, plans of `CVN-N017-EA-S02` revision 2, `CVN-N017-EA-S03` revision 3 and `CVN-N017-EA-S04` revision 2; design document `documentation/design/areopagus.md`
 
 > **What this file is.** The review context of the Areopagus repository: everything an expert of the committee needs to judge an Areopagus dossier, in one self-contained file. It is given to the committee with each dossier, ahead of it, and it depends on no file of another repository. It is public by construction, like the dossiers (A0012 invariant 4). It is not a context of the service's private bundle (A0005): it describes this repository to its reviewers, and holds no prompt, panel or private reference material.
 >
@@ -20,7 +20,7 @@ Areopagus turns the owner's expert committee into a hosted, API-first review ser
 
 An MCP layer comes later (Epic E); its location is not decided yet.
 
-Areopagus is **project-agnostic**: each project or agent that needs a review is served by a context and a panel of the private bundle, not by code. It serves the current committee's main project and later projects and agents. It is autonomous in the sense of independent of its callers. It is **not an acting agent**: it advises, never decides, its experts have no tools, and it fetches nothing.
+Areopagus is **project-agnostic**: each project or agent that needs a review is served by a context and a panel of the private bundle, not by code. It is autonomous in the sense of independent of its callers. It is **not an acting agent**: it advises, never decides, its experts have no tools, and it fetches nothing.
 
 The service spends money on every call and holds a paid model API key. Its repository is public; its prompts, panels and contexts are private.
 
@@ -44,8 +44,7 @@ The service spends money on every call and holds a paid model API key. Its repos
 
 ### Status
 
-- Epic A (Foundation) has started. Story A1 (merged) set up the repository's governance layer, with **no application code**: governance files, ADRs A0001–A0017, guardrails G1–G6, and a Python CI whose `qa` job is skipped visibly while the repository has neither `pyproject.toml` nor `src/`.
-- `pyproject.toml`, the lockfile and every runtime dependency arrive in Story B1.
+- Epic A (Foundation): Stories A1–A3 are merged (governance layer, ADRs, guardrails G1–G6, design document, contracts), with **no application code**; the `qa` job is skipped visibly until Story B1 brings `pyproject.toml`, the lockfile, `src/` and every runtime dependency.
 - Until Epic D, Areopagus's own dossiers are reviewed by the existing committee tooling with this context.
 
 ### Roadmap
@@ -58,20 +57,6 @@ The service spends money on every call and holds a paid model API key. Its repos
 | D — Migration | The governance tooling calls Areopagus; the calling projects' documents updated |
 | E — MCP layer | A thin client of the API; location decided in its own plan |
 
-### Repository layout (target)
-
-```text
-api/openapi.yaml                 the contract, written by hand
-pyproject.toml, uv.lock          exact pins (from B1)
-src/areopagus/
-├── server/   auth/   config/   observability/   egress/
-├── model/    engine/  bundle/   scan/            store/
-tests/  tests/fixtures/bundle/   synthetic panel and context only
-deploy/chart/                    generic Helm chart
-observability/dashboards/
-documentation/                   adr, design, process, reviews, runbooks, templates, epics, stories
-```
-
 ### Process
 
 - Story-driven, tracked in OpenProject with identifiers only. States (`documentation/process/STORY_WORKFLOW.md`): New, In specification, Specified, In progress, Developed, In testing, Tested, Closed, plus On hold, Test failed, Rejected. One Story at a time in In progress through Tested. A committee `REJECTED` never rejects a Story: a rejected plan returns to In specification, a rejected PR to In progress.
@@ -79,9 +64,9 @@ documentation/                   adr, design, process, reviews, runbooks, templa
 - Every change goes through a PR, squash-merged by the owner. The agent never merges and never pushes to `main`.
 - Guardrails G1–G6 are defined in the plan of A1 (§3.3) and in `.github/guardrails/policy.toml`, the only source of paths and rules:
   - **G1/G2**: conventional title with Story id, `Story:` line and issue link (labels `docs`, `chore`, `trivial` exempt G1/G2 only).
-  - **G3**: a PR on a `code` path (`src/`, `api/`, `deploy/`, workflows and actions, `documentation/adr/`, container files) references a plan of the same Story whose verdict is `PASSED`, or `REJECTED`/`INCONCLUSIVE` with the owner's waiver.
+  - **G3**: a PR on a `code` path (`policy.toml`) references a plan of the same Story whose verdict is `PASSED`, or `REJECTED`/`INCONCLUSIVE` with the owner's waiver.
   - **G4**: an ADR change updates the index and this context; a change to the allowed dependencies needs an ADR.
-  - **G5**: a PR on a `sensitive` path (all of `src/areopagus/`, `tests/contract/`, `tests/security/`, `api/`, `deploy/`, `.github/`, `.devcontainer/`, `scripts/`, dependency manifests, governance control files, this file, container files) carries a `committee_review` evidence block: session id, `pr_review`, Story id, reviewed base and head SHAs, dossier path and digest, verdict. Any change after the reviewed head other than the dossier's verdict block, or a merge from the base branch, invalidates it. Until Epic D the owner checks that the session exists.
+  - **G5**: a PR on a `sensitive` path ("Gated paths" above; list in `policy.toml`) carries a `committee_review` evidence block: session id, `pr_review`, Story id, reviewed base and head SHAs, dossier path and digest, verdict. Any change after the reviewed head other than the dossier's verdict block, or a merge from the base branch, invalidates it. Until Epic D the owner checks that the session exists.
   - **G6**: a dependency change has a `## Dependencies` section.
   - From A2 the job `guardrails` runs `scripts/guardrails_gate.py`: the evaluator and policy of the PR's base commit (applicable) and of its head commit (candidate), each extracted from its own commit (never the synthetic merge commit), called only with A1's interface; the gate passes only if both pass, and any error is a failure. A1's PR had no applicable policy (bootstrap exception).
   - **Residual R10**: on a personal-account repository no ruleset can require a workflow from the default branch, so a PR can still change the workflow that judges it. Mitigation: `.github/` and `scripts/` are `sensitive` (G5), the owner's checklist for control files in the PR template, checks pinned to GitHub Actions, owner merge.
@@ -123,6 +108,8 @@ The checks below come from the ADRs (§2) and the threat model (§4). A finding 
 - **Departures** from the framing dossier or an ADR are marked and listed. An unmarked departure is a blocker.
 - **Public by construction**: no host name, cluster name, registry, namespace of another system, key, real prompt or personal data.
 - **Sensitive paths**: a change to a G5 path (§1, Process) needs a committee `pr_review` at PR time. The plan says so.
+- **Evidence sufficiency.** The change inventory declares every changed file; each sensitive change is covered by an excerpt or a stated reason; removed controls are flagged. If the evidence does not establish a required invariant, return `INCONCLUSIVE`; never assume it holds. An earlier acceptance holds only for content the diff leaves unchanged.
+- **Simplicity is a review criterion.** Every requested addition addresses a concrete failure, an explicit requirement or an applicable invariant. Prefer removing or simplifying an existing mechanism to adding one. A blocker names a concrete defect or a violated requirement. Do not ask for speculative extensibility, redundant tests, extra documentation or defensive layers without a demonstrated need; an existing control that covers a risk is enough. An optional recommendation does not become mandatory by repetition. A review may end with no recommendation.
 - **Tests**: no test calls the real model API or needs a real key. The fake model server speaks the provider's HTTP API, and `ChatAnthropic` points at it. LangChain's in-memory fake chat models are allowed in graph unit tests only, never in contract tests.
 
 ### LangGraph and LangChain (A0002, A0006, A0007, A0016)
