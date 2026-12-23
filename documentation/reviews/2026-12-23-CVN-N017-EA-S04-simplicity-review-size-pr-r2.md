@@ -99,9 +99,11 @@ Steps 3–4, as reviewed in revision 1 (E6), check the following:
 
 ## Verdict
 
-**Verdict**: `PENDING` · **Date**: — · **Committee session**: — · **Meeting**: —
+**Verdict**: `PASSED` · **Date**: 2026-12-23
+**Committee session**: `e6763dfa`
+**Meeting**: None
 
-**Blockers**:
+**Blockers**: None.
 
 **Owner decision**:
 
