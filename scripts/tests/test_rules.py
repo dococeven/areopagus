@@ -430,6 +430,13 @@ class GitRepoIntegrationTest(unittest.TestCase):
             "GIT_AUTHOR_EMAIL": "test@example.invalid",
             "GIT_COMMITTER_NAME": "test",
             "GIT_COMMITTER_EMAIL": "test@example.invalid",
+        # No background maintenance in throw-away repositories: `git commit` may start
+        # `git maintenance run --auto`, whose lock file races the test's cleanup.
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "maintenance.auto",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "gc.auto",
+        "GIT_CONFIG_VALUE_1": "0",
         }
         return subprocess.run(
             ["git", *args], cwd=self.dir, env=env, capture_output=True, text=True, check=True
