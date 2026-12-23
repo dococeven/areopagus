@@ -85,7 +85,7 @@ It is the only exception to A0010 invariant 3 and A0012 invariants 2–3.
 
 - Workflow permissions: read-only `GITHUB_TOKEN` by default; workflows declare their own minimal `permissions:`; no `pull_request_target`.
 - No GitHub Actions secret and no environment (A0011 invariant 2).
-- CodeRabbit installed on this repository, configured by `.coderabbit.yaml`.
+- CodeRabbit installed with **Only select repositories**, this repository included; never **All repositories**, which would also grant every future repository. Other repositories of the owner may be selected; the public evidence does not name them. Configured by `.coderabbit.yaml`; advisory, never a required check. Owner decision, 2026-12-23, under the stop rule of the A2 plan (§2).
 - Issues on; each Story has an issue with its Story id in the title (A0011 invariant 6).
 
 ## Applying the target (owner)
@@ -102,7 +102,7 @@ It is the only exception to A0010 invariant 3 and A0012 invariants 2–3.
 | Actions workflow permissions | | Read-only; Actions may not create or approve PRs | |
 | Dependabot | | Alerts on; security updates off | |
 | Secret scanning, push protection | | On; push protection on if offered | |
-| CodeRabbit | | App installed, access to this repository only | |
+| CodeRabbit | | App installed with "Only select repositories", this repository included; never "All repositories" | |
 
 **Evidence published in the public issue** is limited to what proves compliance: ruleset name and id, the normative values of the table, test results and links to public runs. Raw configuration exports and detailed operational output are kept privately by the owner when they contain owner, integration or infrastructure metadata. The tracker receives identifiers and links only (A0011).
 
