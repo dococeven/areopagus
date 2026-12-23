@@ -105,10 +105,10 @@ index d79aec5..3fed07e 100644
 
 ## Verdict
 
-**Verdict**: `PASSED | REJECTED | INCONCLUSIVE` · **Date**: YYYY-MM-DD · **Committee session**: `<8 hex>` · **Meeting**: `meeting#<n>`
+**Verdict**: `PASSED` · **Date**: 2026-12-23 · **Committee session**: `e5826d5a` (owner's manual review, not recorded in the governance tooling) · **Meeting**: not recorded
 
-**Blockers**:
+**Blockers**: none. The patch addresses the identified git maintenance race without weakening any test assertion or changing production behaviour. The git configuration is scoped to the test subprocess environments (command scope); no persistent repository or global configuration is modified. No plan departure or additional ADR is required. Minor, optional: the indentation of the seven added lines in `test_rules.py` differs from the other entries of the dictionary.
 
-**Owner decision**:
+**Owner decision**: pending.
 
 **Waiver**:
