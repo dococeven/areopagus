@@ -2,7 +2,7 @@
 
 Areopagus is built Story by Story (A0010). Stories live in the tracker project `areopagus` and are referenced in this repository by identifier only (A0011). Story ids have the form `CVN-N<nnn>-E<x>-S<nn>` and are assigned by the owner.
 
-The 14 steps of a Story are listed in `CLAUDE.md`; this document defines the states, the plan dossier rules and the verdict and waiver formats.
+This document defines the 14 steps of a Story, the states, the plan dossier rules and the verdict and waiver formats. `CLAUDE.md` only repeats the points that must never be missed.
 
 ## Rules
 
@@ -10,6 +10,25 @@ The 14 steps of a Story are listed in `CLAUDE.md`; this document defines the sta
 - **State changes go through the governance tooling** (`/story-advance`), each with its verdict and evidence (A0011 invariant 3). A committee session is logged as a meeting before the Story changes state (A0012 invariant 6).
 - **The agent never merges, never pushes to `main`, never writes a waiver.** The owner merges and decides.
 - A PR labelled `docs`, `chore` or `trivial` may have no Story (G1, G2). The labels exempt nothing else: G3–G6 still apply.
+
+## The 14 steps
+
+1. **Story creation** — the Story exists in the tracker and has a GitHub issue with its id in the title (`/create-story`).
+2. **Start** — branch `<type>/<story-id-lowercase>-<slug>` from `main`; `make obs-check`; read the Story, its carried obligations (`documentation/process/CLAUDE_CODE_SESSIONS.md`) and the ADRs it touches.
+3. **Plan dossier** — from `documentation/templates/TEMPLATE_plan_dossier.md`, under `documentation/reviews/`; verified facts with links and dates; departures marked.
+4. **Committee plan review** — `/committee-review` with `review_type: plan_review`; `COMMITTEE_CONTEXT.md` goes ahead of the dossier.
+5. **Verdict** — the verdict block is written with the session id and meeting number. `REJECTED` or `INCONCLUSIVE`: revise and re-run, or the owner writes a waiver. The agent never writes a waiver.
+6. **In progress** — the Story moves to `In progress` (`/story-advance`), only if no other Story is in progress.
+7. **Implementation** — on the branch, within the plan; a departure goes back to the committee.
+8. **Local checks** — once code exists, `/simplify` on the diff first, then `pre-commit run --all-files`, `make lint typecheck test`, `make policy-render`, the forbidden-strings check.
+9. **Pull request** — title `type(STORY-ID): summary`; body with `Story: <id>`, `Closes #<n>` or `Refs #<n>`, `## Dependencies` when manifests change; the PR template.
+10. **Guardrails and CI** — all required checks (`guardrails` G1–G6, `repo-hygiene`, `qa`) pass, except an expected G5 failure while committee evidence is pending.
+11. **Committee PR review** — if a `sensitive` path changed: `/committee-review` with `review_type: pr_review`; obtain the verdict, put the `committee_review` evidence block in the PR body and check that G5 passes.
+12. **CodeRabbit rounds** — `/cr-round`; any change after the reviewed head (other than the dossier's verdict block) invalidates the evidence: back to step 11.
+13. **Owner merge** — the owner checks that every required check is green, the evidence is current and the committee sessions are valid, then squash-merges. The agent never merges.
+14. **Meeting logging and close** — every session of the Story is logged as a meeting; obligations for later Stories are carried; the post-merge actions and acceptance criteria are done; the Story moves to `Closed` (see "States").
+
+`/simplify` runs before the PR because any change after the reviewed head invalidates the evidence (step 12). It must not change behaviour, public interfaces or tests of ADR invariants, nor go beyond the plan.
 
 ## States
 
@@ -51,6 +70,38 @@ A change of scope during `In progress` through `Tested` that departs from the pl
 - Includes the Story's carried obligations (`CLAUDE_CODE_SESSIONS.md`) as acceptance criteria.
 - Ends with the verdict block. Nothing after it, and no line `## Verdict` anywhere else in the dossier.
 - A revision gets a new revision number in the header and a history line; a revision after a verdict re-runs the committee unless the owner decides otherwise in the verdict block.
+
+## Size and evidence
+
+The committee has no tools and fetches nothing: a dossier holds every element its decision needs (A0012 invariant 4), and is as short as that allows. Sizes are soft; above a limit the dossier says why. Tokens are estimated as UTF-8 characters divided by 4; `COMMITTEE_CONTEXT.md` is counted separately.
+
+| Document | Target lines | Soft limit | Token budget |
+|---|---|---|---|
+| `plan_review` dossier | 150–350 | 500 | 5,000 |
+| `pr_review` dossier | 200–350 | 400 | 6,000 |
+| `pr_review` of a critical control (authentication, egress, observability, verdict rule, spend, guardrails) | 300–500 | 600 | 9,000 |
+| Differential revision (revision 2 and later) | 100–250 | 350 | 4,000 |
+| `COMMITTEE_CONTEXT.md` | 150–200 | 250 | 5,000 |
+| `CLAUDE.md` | 80–120 | 150 | 3,000 |
+| An ADR | 50–120 | 200 | — |
+| The design document | 200–400 | 600 | — |
+
+Every `pr_review` dossier contains:
+- **A change inventory**: every changed file, with `+/−` lines, risk (critical, control, low) and its evidence (an excerpt id, test ids or a one-line reason). A removed control, assertion or validation is flagged in its row. The owner checks the inventory against `git diff --numstat` run with exactly the bounds and exclusions of the identified diff below, before merging.
+- **A maintenance delta**: `production +a/−b | tests +c/−d | docs +e/−f | files +g/−h | dependencies +i/−j`. It is informative: growth must be visible and justified, not negative.
+- **Critical excerpts** with path and line range, sufficient for every affected invariant, and positive and negative test evidence. The full diff is identified, not embedded: the `git diff` command and the SHA-256 of its output.
+
+From revision 2, a review is differential by default. It gives:
+- the previous sessions and verdicts, and the previous dossier digest and reviewed head;
+- each earlier finding with its treatment;
+- the inventory and excerpts of the changes since then;
+- the non-regression evidence.
+
+Accepted findings are inherited only for unchanged content and assumptions. A change of architecture, or of a sensitive path outside the corrections, calls for a full review.
+
+A PR has one authoritative dossier, one committee session and one verdict (G5). If a change cannot be reviewed as a coherent whole, split the implementation into PRs that can be reviewed on their own. Exceeding a soft limit is allowed when justified.
+
+The reviewed content may be named by its git tree before it is committed. The commit that carries it must have that tree (`git rev-parse <commit>^{tree}`), and the dossier is then committed alone.
 
 ## Verdict block
 

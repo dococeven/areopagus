@@ -28,6 +28,28 @@ gate → expert × N (Send) → screen → gate → consolidate → screen → v
 
 Telemetry goes only through `log_event` to the OTLP collector (A0008, A0013). Nothing else leaves the pod.
 
+Target module layout (moved from `CLAUDE.md` by `CVN-N017-EA-S04`); a module is created only in the Story that needs it:
+
+```text
+api/openapi.yaml                 the contract, written by hand (A3)
+pyproject.toml, uv.lock          exact pins (B1)
+src/areopagus/
+├── server/        HTTP entry point (FastAPI on uvicorn), routing, problem+json
+├── auth/          client keys, scopes, rate limits (global middleware)
+├── config/        fail-fast configuration, refusal of LANGSMITH_/LANGCHAIN_/LANGGRAPH_/ANTHROPIC_ variables
+├── observability/ OpenTelemetry, log_event, export gate, callback handler, tracing_policy.py
+├── egress/        allowed-host httpx transport for the model client
+├── model/         ChatAnthropic construction (the only importer of langchain_anthropic / anthropic)
+├── engine/        the LangGraph graph, gates, screens, verdict rule, budgets
+├── bundle/        bundle schema, loading, validation
+├── scan/          pre-flight scan
+└── store/         SQLite: reviews, admission queue, spend ledger, idempotency
+tests/  tests/fixtures/bundle/   synthetic panel and context only
+deploy/chart/                    generic Helm chart (C1)
+observability/                   event table, dashboards as code
+documentation/                   adr, design, process, reviews, runbooks, templates, epics, stories
+```
+
 ## 2. HTTP layer
 
 ### 2.1 FastAPI conditions (framing §4.1)

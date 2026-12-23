@@ -98,12 +98,13 @@ Copy each list into the Story when it is created and into its plan dossier as ac
 - [ ] Client revocation without outage: reload test (§11).
 - [ ] Key format and middleware error body: parser and middleware tests (§11).
 - [ ] `with_retry`, `with_fallbacks`, `RetryPolicy`: AST check on a fixture (§11).
+- [ ] Simplicity (`CLAUDE.md`): Ruff rules `C901`, `PLR0912` and `PLR0915` enabled in `pyproject.toml` from the first commit, with thresholds stated in the plan.
 - [ ] Export-outage test (A0013 invariant 2, state from exports only) (§12 row 8).
 - [ ] OpenTelemetry span defaults verified for the pinned version; the sentinel test passes (§12 row 14).
 - [ ] Sentinel test over all listed channels and injection points (§12 row 15).
 - [ ] Step 2 of the A1 test plan repeated with real code (§12, "Not changed").
 - [ ] Also: the `qa` and hook skip is removed (§2 fact 4); versions re-checked before pinning (§2 fact 6).
-- [ ] Contract checks in CI: structural validation of `api/openapi.yaml` and of both schemas, resolution of every internal `$ref` (not reported by `openapi-spec-validator` alone), synthetic instances, the contract lint and the positive and negative controls of the A3 proofs (PR review of A3, session `10ef2359`).
+- [ ] Contract checks in CI: structural validation of `api/openapi.yaml` and of both schemas, resolution of every internal `$ref` (not reported by `openapi-spec-validator` alone), synthetic instances, the contract lint and the positive and negative controls of the A3 proofs (PR review of A3: session `10ef2359`, `REJECTED`; corrections accepted by `d380bc59`, revision 2, and `dbf7c591`, revision 4).
 
 ### B2
 
