@@ -1357,10 +1357,10 @@ index 0000000..82ab7c3
 
 ## Verdict
 
-**Verdict**: `PASSED | REJECTED | INCONCLUSIVE` · **Date**: YYYY-MM-DD · **Committee session**: `<8 hex>` · **Meeting**: `meeting#<n>`
+**Verdict**: `PASSED` · **Date**: 2026-12-23 · **Committee session**: `0813e09d` (owner's manual review, not recorded in the governance tooling) · **Meeting**: not recorded
 
-**Blockers**:
+**Blockers**: none. B1 and B2 from session `9c42415c` are closed; M1–M4 accepted; M5 (CI on the final head) remains a pre-merge verification. Residual notes: M3 output filtering checks syntax only (an explicit list of allowed fields later); R10 acceptable with the owner checklist. The applicable-and-candidate gate, A1 compatibility, three-SHA separation, probe correlation, timeout handling and documented residual risks are accepted.
 
-**Owner decision**:
+**Owner decision**: pending.
 
 **Waiver**:
