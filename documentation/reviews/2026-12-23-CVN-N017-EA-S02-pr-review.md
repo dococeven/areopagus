@@ -1225,10 +1225,15 @@ index 0000000..44274e8
 
 ## Verdict
 
-**Verdict**: `PASSED | REJECTED | INCONCLUSIVE` · **Date**: YYYY-MM-DD · **Committee session**: `<8 hex>` · **Meeting**: `meeting#<n>`
+**Verdict**: `REJECTED` · **Date**: 2026-12-23 · **Committee session**: `9c42415c` (owner's manual review, not recorded in the governance tooling) · **Meeting**: not recorded
 
 **Blockers**:
 
-**Owner decision**:
+- B1 — Incomplete evaluator output can yield PASS (`scripts/guardrails_gate.py`, `classify()`). Require a complete, unique and valid G1–G6 result set; regression tests for missing, duplicate, unknown and malformed results.
+- B2 — Regression in the `main` push deny rules (`.claude/settings.json`, T13). Pushes targeting `main` previously denied (another remote name, several refspecs) are no longer denied. Restore coverage independently of remote name and reference position, keeping the branch-push-and-PR-creation case.
+
+Non-blocking: M1 `combine()` must require exactly two evaluations; M2 bound the `git archive` extraction; M3 `gov_probe.py` forwards only `event=` lines; M4 escape result details in the summary; M5 check CI on the final head before merge.
+
+**Owner decision**: pending.
 
 **Waiver**:
