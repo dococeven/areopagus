@@ -1,7 +1,7 @@
 # PR review — `<STORY-ID>` — PR #<n> — <title>
 
 **Story**: `<STORY-ID>` · **PR**: #<n> · **Plan**: `documentation/reviews/<plan file>.md` · **Date**: YYYY-MM-DD · **Revision**: <n> · **Size**: <lines> lines, ~<tokens> tokens
-**Reviewed base**: `<40 hex>` · **Reviewed head**: `<40 hex>` (the PR head commit, not the synthetic merge commit)
+**Reviewed base**: `<40 hex>` · **Reviewed content**: commit `<40 hex>` or tree `<40 hex>`. The next commit adds this dossier with no other change; it is the evidence block's `reviewed_head_sha` (the PR head commit, not the synthetic merge commit)
 
 > Self-contained and public (A0012 invariant 4). The text above `## Verdict` is digested into the `committee_review` evidence block (`dossier_sha256`): after the review, only the verdict block may change. Any other change, a new commit, a merge from the base branch or a rebase invalidates the evidence and needs a new review. Contents and sizes follow "Size and evidence" in `documentation/process/STORY_WORKFLOW.md`.
 
@@ -47,7 +47,7 @@ No test calls the real model API or needs a real key.
 <excerpt; no secret, host or private string>
 ```
 
-Full diff: `git diff <base> <head>`, SHA-256 of its output `<64 hex>`.
+Full diff: `git diff <base> <reviewed content>`, SHA-256 of its output `<64 hex>`. This dossier is not in it: the next commit adds it.
 
 ## 7. Question for the committee
 
