@@ -73,7 +73,7 @@
         "tokens_per_byte": { "$ref": "#/$defs/PositiveDecimal" },
         "overhead_tokens": { "type": "integer", "minimum": 0, "maximum": 1000000 },
         "source": { "type": "string", "minLength": 1, "maxLength": 300 },
-        "verified_on": { "type": "string", "format": "date", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" }
+        "verified_on": { "description": "Shape checked here; calendar validity (2026-02-31 refused) is checked by the loader.", "type": "string", "format": "date", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" }
       }
     },
     "Model": {

@@ -124,7 +124,7 @@ Acceptance (B5): a replay after the panel was removed from the bundle and the ca
 
 ### 3.4 Estimates
 
-`POST /v1/estimates` takes the review body, applies steps 1–6, 8 and 10 (no `Idempotency-Key`: an estimate creates nothing), and computes `low_usd` (every expert and the consolidator at the input bound only, no output) and `high_usd` (the worst case the gates would reserve: input bound plus `max_tokens` at the highest applicable price, for every node including declared fallbacks). The response returns, for each node and model, the `input_tokens_bound` used (`Estimate.input_bounds`). No review, no reservation, no scan, no model call, no provider token counting (plan D4).
+`POST /v1/estimates` takes the review body, applies steps 1–6, 8 and 10 (no `Idempotency-Key`: an estimate creates nothing), and computes `low_usd` (every expert and the consolidator at the input bound only, no output) and `high_usd` (the worst case the gates would reserve: input bound plus `max_tokens` at the highest applicable price, for every node including declared fallbacks). The response returns, for each node and model, the `input_tokens_bound` used (`Estimate.input_bounds`, at least one entry). Test (B1): the entries cover exactly every node and model pair of the estimate, declared fallbacks included. No review, no reservation, no scan, no model call, no provider token counting (plan D4).
 
 ## 4. Review lifecycle
 
@@ -155,7 +155,7 @@ The same constraints apply to `Review` and `ReviewSummary`, which both carry `ca
 - A cancel of a `queued` review is one conditional update `… SET status = 'cancelled' WHERE review_id = ? AND status = 'queued'`. If it changes no row, the worker claimed the review meanwhile (its claim is `… SET status = 'running' WHERE status = 'queued'`): the handler follows the `running` path, `… SET cancel_requested = 1 WHERE review_id = ? AND status = 'running'`, and answers `202`; if that changes no row either, the review is final and the handler answers `200` with it.
 - Every reservation transaction of the gate requires `status = 'running' AND cancel_requested = 0` on the review row; otherwise no reservation is made and the run stops.
 - The final status of a running review is written by one conditional update (`… WHERE status = 'running'`). The first committed final status wins, cancel or completion; only the winner writes the terminal event to the outbox, with the cost of every attempt of the review.
-- A cancel never starts a model call: the gate checks `cancel_requested` before every reservation.
+- A cancel never starts a model call: the gate checks `cancel_requested` before every reservation, and the dispatch intent checks it again in the same update that authorises the send (§7.3).
 - A cancel never releases a reservation in `DISPATCH_INTENT`. A call in flight is waited for up to its timeout; its row becomes `SETTLED` or `UNKNOWN`, and its cost is part of the cancelled review's cost.
 - A cancel never overwrites a final result.
 
@@ -290,7 +290,7 @@ The `httpx` transport of `src/areopagus/egress/` receives each attempt's binding
 - no `tools`, no `tool_choice`, no `fallbacks`;
 - the attempt's ledger row is still `RESERVED`.
 
-Then the transport performs `RESERVED → DISPATCH_INTENT` as one conditional update (`UPDATE ledger SET state = 'DISPATCH_INTENT' … WHERE attempt_id = ? AND state = 'RESERVED'`), committed before sending. Only the request whose update changed one row sends. Every other request for the attempt (concurrent duplicate, SDK retry, middleware retry, request after a timeout or after settlement) finds no `RESERVED` row and is refused without touching the ledger.
+Then the transport performs `RESERVED → DISPATCH_INTENT` as one conditional update, committed before sending, that also checks the review: `UPDATE ledger SET state = 'DISPATCH_INTENT' … WHERE attempt_id = ? AND state = 'RESERVED' AND EXISTS (SELECT 1 FROM reviews WHERE review_id = ? AND status = 'running' AND cancel_requested = 0)`. A cancel committed between the reservation and the send therefore stops the call: the row goes `RESERVED → RELEASED` and no request leaves. Only the request whose update changed one row sends. Every other request for the attempt (concurrent duplicate, SDK retry, middleware retry, request after a timeout or after settlement) finds no `RESERVED` row and is refused without touching the ledger.
 
 | Situation | Ledger |
 |---|---|
@@ -302,7 +302,7 @@ Then the transport performs `RESERVED → DISPATCH_INTENT` as one conditional up
 
 Invariant: **at most one provider request per attempt**, exactly one once the send has started. A crash after the dispatch intent and before the send leaves zero requests and an `UNKNOWN` row after recovery (conservative, A0017).
 
-Tests (B2), on the fake provider: two concurrent requests for one attempt; a second request after a timeout of the first; a second request after settlement; a crash after `DISPATCH_INTENT` and before the response. In each case at most one request reaches the fake provider, and the duplicate leaves the first request's ledger state unchanged.
+Tests (B2), on the fake provider: a cancel committed after the reservation and before the dispatch intent (no request reaches the fake, the row is `RELEASED`); two concurrent requests for one attempt; a second request after a timeout of the first; a second request after settlement; a crash after `DISPATCH_INTENT` and before the response. In each case at most one request reaches the fake provider, and the duplicate leaves the first request's ledger state unchanged.
 
 ### 7.4 Level 3: the response
 
@@ -351,6 +351,7 @@ The bundle is loaded at start-up only in v1. The catalogue is reloaded like the 
 | Consolidator fully defined | ✓ | ✓ |
 | Ids unique per collection (panels, experts in a panel, contexts, catalogue models) | | ✓ |
 | `consolidator` reserved: no expert id equals it, so that a node id in model calls, estimates and events names one node | ✓ | |
+| `verified_on` is a real calendar date, not only its shape (`2026-02-31` refused; negative test) | | ✓ |
 | Expert, consolidator and fallback models present in the catalogue | | ✓ |
 | Fallback pair permitted by the catalogue | | ✓ |
 | Quorum ≤ number of experts | | ✓ |

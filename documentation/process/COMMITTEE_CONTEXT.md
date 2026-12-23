@@ -91,7 +91,7 @@ documentation/                   adr, design, process, reviews, runbooks, templa
 
 ## 2. ADRs A0001–A0017
 
-Status: drafts in the plan of Story A1, active when its PR merges. ADR files are named `A<NNNN>-<slug>.md`. The full text is in the repository; this summary lists what a reviewer should hold a dossier to.
+Status: `draft`. ADRs remain `draft` until an owner decision, recorded in the ADR's History line and in the index, activates them; merging a Story does not activate an ADR. A `draft` ADR may be amended in place with a History entry; an `active` ADR is changed only by a superseding ADR. Owner decision of 2026-12-23 (A3): A0001–A0017 remain `draft`, and the amendments of A0001, A0008, A0009 and A0014 made in place are valid. ADR files are named `A<NNNN>-<slug>.md`. The full text is in the repository; this summary lists what a reviewer should hold a dossier to.
 
 | ADR | Decision | Key invariants |
 |---|---|---|
