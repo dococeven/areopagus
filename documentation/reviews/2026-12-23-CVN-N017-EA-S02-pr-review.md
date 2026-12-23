@@ -1,8 +1,10 @@
 # PR review — `CVN-N017-EA-S02` — PR #7 — guardrail gate, obs-check probe and governance wiring
 
 **Story**: `CVN-N017-EA-S02` · **PR**: #7 · **Plan**: `documentation/reviews/2026-12-23-CVN-N017-EA-S02-github-governance-plan.md` · **Date**: 2026-12-23
-**Reviewed base**: `40194c95b1d33185006706ad63598267adb45293` · **Reviewed code head**: `34b8bf6c773c86d71f4c3d2438aa3cee285916e2`; this dossier is added by the next commit, which is the reviewed head of the evidence block (the PR head commit, not the synthetic merge commit)
+**Reviewed base**: `40194c95b1d33185006706ad63598267adb45293` · **Reviewed code head**: `1312a5bb6ef32a0ed9d28506680e06ecb6a97ece` · **Revision**: 2; this dossier is added by the next commit, which is the reviewed head of the evidence block (the PR head commit, not the synthetic merge commit)
 
+> **History.** Revision 1 (code head `34b8bf6`, dossier digest `e703dfaf…`): `REJECTED`, session `9c42415c` (owner's manual review), blockers B1 (incomplete evaluator output could yield `PASS`) and B2 (regression of the `main` push deny rules), non-blocking M1–M5. Revision 2: corrections in commit `1312a5b` (§1, last items; §5).
+>
 > Self-contained and public (A0012 invariant 4). The text above `## Verdict` is digested into the `committee_review` evidence block (`dossier_sha256`): after the review, only the verdict block may change. Any other change, a new commit, a merge from the base branch or a rebase invalidates the evidence and needs a new review.
 
 ## 1. What changed
@@ -13,6 +15,10 @@
 - **Example environment file**: `.env.example` renamed `env.example` (same fake values); `.gitignore` negation removed; `private_file_patterns` now treats every `.env.*` as private.
 - **Claude Code deny rules** (`.claude/settings.json`, edited by the owner): `git push` patterns narrowed to pushes that target `main`; `Read(./.env)` and `Read(./.env.*)` kept.
 - **PR template**: owner checklist for control files (residual R10).
+- **Corrections of the revision 1 review** (commit `1312a5b`):
+  - **B1**: `classify()` returns `PASS` only with exit 0 and exactly one well-formed `guardrail=<rule> result=pass` line for each of G1–G6. A missing rule (`incomplete_results`), an unknown rule (`unknown_rule`), a duplicate (`duplicate_rule`), a malformed `guardrail=` line (`malformed_result`) or a `fail` line with exit 0 (`inconsistent_output`) is `ERROR`. The set G1–G6 is part of A1's interface (two-PR rule).
+  - **B2**: deny rules (owner's edit) `Bash(git push * main)`, `Bash(git push * main *)`, `Bash(git push *:main)`, `Bash(git push *:main *)`, `Bash(git push *+main)`, `Bash(git push *+main *)`, `Bash(git push *refs/heads/main)`, `Bash(git push *refs/heads/main *)`: `main` as a target for any remote name and refspec position. Claude Code applies a deny rule to each subcommand of a compound command (<https://code.claude.com/docs/en/permissions>, "Compound commands", checked 2026-12-23), so a branch push followed by `gh pr create --base main` stays allowed; T13 models that splitting.
+  - **M1**: `combine()` requires exactly the two sides `applicable` and `candidate`, each once. **M2**: `git archive` runs under the same timeout (`extraction_timeout`). **M3**: `gov_probe.py` forwards only `event=` lines of the tooling's output. **M4**: result details are escaped in the step summary (`|`, newlines, `<`).
 - **Documents** (not reproduced in §6; their content follows the plan): `GITHUB_SETUP.md` rewritten as target configuration (ruleset in strict mode, checks pinned to GitHub Actions, empty bypass list, temporary break-glass, pre-change capture table, sanitised evidence, rollback that disables the ruleset); `STORY_WORKFLOW.md` states and entry conditions aligned on the tracker, committee verdicts mapped to transitions, `Test failed` limited to unexpected failures; `SECURITY.md` R10 result and two new residual risks; `GOVERNANCE_TOOLING.md` probe contract; `COMMITTEE_CONTEXT.md` version 7; A0009 invariant 1 wording (`env.example`) with the ADR index note; `CLAUDE.md` step 14 and `story-advance` state names; plan dossier revision 2 with its verdict block and §13.
 
 ## 2. Sensitive paths touched
@@ -46,8 +52,10 @@
 
 ## 4. Tests and evidence
 
-- Local: `python3 -m unittest discover -s scripts/tests -t .` — 109 tests, all pass (A1 baseline 73); `pre-commit run --all-files` passes; every `scripts/hygiene.py` check passes.
-- CI on PR #7 at `34b8bf6c773c86d71f4c3d2438aa3cee285916e2`: `repo-hygiene` pass (including T01 against the A1 commit), `qa` pass (skipped visibly, no `pyproject.toml`), `guardrails` fail as expected: applicable (`40194c95b1d33185006706ad63598267adb45293`) and candidate both report G1, G2, G4, G6 pass and G3, G5 fail for the missing evidence block. This run is itself the first real applicable-and-candidate evaluation.
+- Local: `python3 -m unittest discover -s scripts/tests -t .` — 114 tests, all pass (A1 baseline 73); `pre-commit run --all-files` passes; every `scripts/hygiene.py` check passes.
+- CI on PR #7 (revision 1) at `34b8bf6c773c86d71f4c3d2438aa3cee285916e2`: `repo-hygiene` pass (including T01 against the A1 commit), `qa` pass (skipped visibly, no `pyproject.toml`), `guardrails` fail as expected: applicable (`40194c95b1d33185006706ad63598267adb45293`) and candidate both report G1, G2, G4, G6 pass and G3, G5 fail for the missing evidence block. This run is itself the first real applicable-and-candidate evaluation.
+- Live check of the deny rules in Claude Code (2026-12-23, harmless commands: `--dry-run` to a non-existent remote): `git push --dry-run <remote> main` and `git push --dry-run <remote> feature main` denied by the permission rules; `git push --dry-run <remote> chore/x && echo "--base main"` allowed (git ran and failed on the missing remote).
+- B1 regression tests: `only_g1`, `missing_g5`, `unknown`, `duplicate`, `malformed`, `fail_exit0` on either side are `ERROR` and fail the gate; `classify()` unit cases. B2: T13 covers `upstream main`, `origin feature main`, `origin main --force`, `+main`, `+x:main`, `HEAD:refs/heads/main`, `-u upstream feature:main`, a compound command ending in a push to `main`; allowed: `chore/main-fix`, `main-fix`, branch push then `gh pr create --base main` (with `&&` or `;`). M1–M4 tests.
 - Negative controls: T03–T05 (fail and error on either side, missing policy or evaluator, timeout, crash), T07–T08 (weakened candidate policies refused by the applicable one), T11/T19–T20 (other id, malformed id, silent success, non-zero exit, hung command refused), T13 (branch push followed by `--base main` allowed, pushes to `main` denied), T18 (evidence invalid after rebase or merge from a moved base).
 - Positive controls: T02, T09 (documentation change passes both), T01 passing case, T18 control (valid evidence before the base moves).
 - Carried obligations: identity model and event types (target configuration); guardrails judge themselves (gate, T06–T09); break-glass in force after the settings; differential case recorded (T06, T08); R10 verified and recorded (`GITHUB_SETUP.md`, `SECURITY.md`); `make obs-check` passing is T16, after the owner wires `.governance.mk`.
@@ -60,27 +68,33 @@ No test calls the real model API or needs a model provider key.
 - **New file `scripts/gov_probe.py`.** The plan put the check in `gov.sh`; a POSIX shell has no portable timeout on the owner's platform, so the check is a standard-library Python script called by `gov.sh`. Added to the owner checklist's list of control files.
 - **The ADR index statuses stay `draft`.** The index says ADRs become `active` once A1 merges; changing the status of all seventeen ADR files is outside A2's plan and is left to the owner.
 
+- **Known limit of the deny rules** (documented, residual R9): they match command text only, so `git -C . push origin main`, `git -c … push origin main` and a bare `git push` on a local `main` are not caught; the ruleset is the control once applied.
+- **M5** (CI on the final head): to be checked by the owner before merge.
+
 ## 6. The diff
 
-Code, workflows, settings and tests (`git diff 40194c95b1d3...34b8bf6c773c -- scripts .github .claude .gitignore env.example .env.example`):
+Code, workflows, settings and tests (`git diff 40194c95b1d3...1312a5bb6ef3 -- scripts .github .claude .gitignore env.example .env.example`):
 
 ````diff
 diff --git a/.claude/settings.json b/.claude/settings.json
-index c77b27b..20fe9ca 100644
+index c77b27b..b8bce44 100644
 --- a/.claude/settings.json
 +++ b/.claude/settings.json
-@@ -15,9 +15,11 @@
+@@ -15,9 +15,14 @@
        "Bash(* local)",
        "Bash(*=local/*)",
        "Bash(gh pr merge*)",
 -      "Bash(git push * main*)",
 -      "Bash(git push * HEAD:main*)",
 -      "Bash(git push *:main*)",
-+      "Bash(git push *origin main)",
-+      "Bash(git push *origin main *)",
++      "Bash(git push * main)",
++      "Bash(git push * main *)",
 +      "Bash(git push *:main)",
 +      "Bash(git push *:main *)",
-+      "Bash(git push *HEAD:main*)",
++      "Bash(git push *+main)",
++      "Bash(git push *+main *)",
++      "Bash(git push *refs/heads/main)",
++      "Bash(git push *refs/heads/main *)",
        "Bash(gh api *rulesets*)",
        "Bash(gh api *branches/*/protection*)",
        "Bash(gh ruleset *)"
@@ -236,10 +250,10 @@ index aaecca5..ccede29 100755
  exec $command "$@"
 diff --git a/scripts/gov_probe.py b/scripts/gov_probe.py
 new file mode 100644
-index 0000000..ebed751
+index 0000000..be2e124
 --- /dev/null
 +++ b/scripts/gov_probe.py
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,74 @@
 +#!/usr/bin/env python3
 +"""Runs the governance observability probe and checks its answer (A2 plan §3.3.5, §13 C3).
 +
@@ -250,18 +264,20 @@ index 0000000..ebed751
 +``GOV_OBS_TIMEOUT``), longer than the probe's own 60 s. Success requires exit 0
 +**and** the exact line ``event=governance_probe result=found probe_id=<the same uuid>``.
 +Anything else is refused with exit 2 and ``event=gov_refused capability=obs-check``.
-+Standard library only.
++Only ``event=`` lines of the command's output are passed on. Standard library only.
 +"""
 +
 +from __future__ import annotations
 +
 +import argparse
 +import os
++import re
 +import subprocess
 +import sys
 +import uuid
 +
 +DEFAULT_TIMEOUT = float(os.environ.get("GOV_OBS_TIMEOUT", "75"))
++EVENT_LINE = re.compile(r"^event=[a-z_]+( [a-z_]+=[A-Za-z0-9_.:-]+)*$")
 +
 +
 +def refuse(reason: str, probe_id: str) -> int:
@@ -284,8 +300,14 @@ index 0000000..ebed751
 +        return refuse("timeout", probe_id)
 +    except OSError:
 +        return refuse("command_not_runnable", probe_id)
-+    sys.stdout.write(proc.stdout)
-+    sys.stderr.write(proc.stderr)
++    # Only structured event lines are passed on; any other output of the private
++    # tooling (addresses, queries, payloads) stays out of the caller's terminal.
++    for line in proc.stdout.splitlines():
++        if EVENT_LINE.match(line):
++            print(line)
++    for line in proc.stderr.splitlines():
++        if EVENT_LINE.match(line):
++            print(line, file=sys.stderr)
 +    if proc.returncode != 0:
 +        return refuse(f"probe_failed_exit_{proc.returncode}", probe_id)
 +    expected = f"event=governance_probe result=found probe_id={probe_id}"
@@ -308,10 +330,10 @@ index 0000000..ebed751
 +    sys.exit(main())
 diff --git a/scripts/guardrails_gate.py b/scripts/guardrails_gate.py
 new file mode 100644
-index 0000000..432846f
+index 0000000..23b8d7c
 --- /dev/null
 +++ b/scripts/guardrails_gate.py
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,221 @@
 +#!/usr/bin/env python3
 +"""Guardrail gate: judges a pull request with the applicable and the candidate policy.
 +
@@ -329,12 +351,16 @@ index 0000000..432846f
 +
 +Outcome of one evaluation:
 +
-+- ``PASS``: exit 0 and at least one ``guardrail=... result=pass`` line, none failing;
-+- ``FAIL``: exit 1 and at least one ``guardrail=... result=fail`` line;
-+- ``ERROR``: anything else (exit 2 or another code, a crash, a timeout, no result
-+  line, a missing evaluator or policy, a failed extraction).
++- ``PASS``: exit 0 and a complete result set: exactly one well-formed
++  ``guardrail=<rule> result=pass`` line for each of G1-G6, no other ``guardrail=``
++  line (no unknown, duplicate or malformed rule);
++- ``FAIL``: exit 1 and at least one well-formed ``result=fail`` line;
++- ``ERROR``: anything else (an incomplete or invalid result set with exit 0, exit 2
++  or another code, a crash, a timeout, a missing evaluator or policy, a failed or
++  timed-out extraction).
 +
-+The gate passes if and only if both outcomes are ``PASS``. It exits 0 on pass, 1
++The set G1-G6 is part of A1's interface: changing it takes two PRs. The gate passes
++if and only if exactly two evaluations, applicable and candidate, are ``PASS``. It exits 0 on pass, 1
 +otherwise. The step summary is written by the gate, best effort: a failure to write
 +it never changes the exit code.
 +"""
@@ -357,6 +383,8 @@ index 0000000..432846f
 +EXTRACTED = (".github/guardrails", "scripts")
 +INPUTS = ("PR_TITLE", "PR_BODY", "PR_LABELS", "BASE_SHA", "HEAD_SHA")
 +DEFAULT_TIMEOUT = float(os.environ.get("GUARDRAILS_TIMEOUT", "120"))
++EXPECTED_RULES = ("G1", "G2", "G3", "G4", "G5", "G6")
++SIDES = ("applicable", "candidate")
 +SHA = re.compile(r"^[0-9a-f]{40}$")
 +RESULT_LINE = re.compile(r"^guardrail=(?P<rule>\S+) result=(?P<result>pass|fail) detail=(?P<detail>.*)$")
 +
@@ -379,28 +407,53 @@ index 0000000..432846f
 +        return found
 +
 +
++def result_set(stdout: str) -> tuple[list[tuple[str, str]], bool]:
++    """The (rule, result) pairs of the output, and whether every ``guardrail=`` line is well formed."""
++    pairs, well_formed = [], True
++    for line in stdout.splitlines():
++        if not line.startswith("guardrail="):
++            continue
++        match = RESULT_LINE.match(line)
++        if match is None:
++            well_formed = False
++        else:
++            pairs.append((match["rule"], match["result"]))
++    return pairs, well_formed
++
++
 +def classify(exit_code: int, stdout: str) -> tuple[str, str]:
-+    results = [m["result"] for m in map(RESULT_LINE.match, stdout.splitlines()) if m]
-+    if exit_code == 0 and results and "fail" not in results:
-+        return "PASS", ""
-+    if exit_code == 1 and "fail" in results:
++    pairs, well_formed = result_set(stdout)
++    rules = [rule for rule, _ in pairs]
++    if exit_code == 1 and any(result == "fail" for _, result in pairs):
 +        return "FAIL", ""
-+    if exit_code in (0, 1):
++    if exit_code != 0:
++        return "ERROR", f"exit_{exit_code}"
++    if not well_formed:
++        return "ERROR", "malformed_result"
++    if sorted(rules) != sorted(set(rules)):
++        return "ERROR", "duplicate_rule"
++    if set(rules) - set(EXPECTED_RULES):
++        return "ERROR", "unknown_rule"
++    if set(rules) != set(EXPECTED_RULES):
++        return "ERROR", "incomplete_results"
++    if any(result != "pass" for _, result in pairs):
 +        return "ERROR", "inconsistent_output"
-+    return "ERROR", f"exit_{exit_code}"
++    return "PASS", ""
 +
 +
-+def combine(outcomes: list[str]) -> bool:
-+    """The gate passes if and only if every evaluation passed (both, in practice)."""
-+    return bool(outcomes) and all(outcome == "PASS" for outcome in outcomes)
++def combine(evaluations: list[tuple[str, str]]) -> bool:
++    """Pass if and only if there are exactly the two sides, each once, both ``PASS``."""
++    sides = [side for side, _ in evaluations]
++    return sorted(sides) == sorted(SIDES) and all(outcome == "PASS" for _, outcome in evaluations)
 +
 +
-+def extract(repo: Path, sha: str, target: Path) -> None:
++def extract(repo: Path, sha: str, target: Path, timeout: float = DEFAULT_TIMEOUT) -> None:
 +    """Extract the evaluator and policy directories of one commit into ``target``."""
 +    archive = subprocess.run(
 +        ["git", "-C", str(repo), "archive", "--format=tar", sha, *EXTRACTED],
 +        capture_output=True,
 +        check=True,
++        timeout=timeout,
 +    ).stdout
 +    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
 +        tar.extractall(target, filter="data")
@@ -410,7 +463,9 @@ index 0000000..432846f
 +    target = workdir / side
 +    target.mkdir(parents=True)
 +    try:
-+        extract(repo, sha, target)
++        extract(repo, sha, target, timeout)
++    except subprocess.TimeoutExpired:
++        return Evaluation(side, sha, "ERROR", None, "extraction_timeout")
 +    except (subprocess.CalledProcessError, tarfile.TarError, OSError):
 +        return Evaluation(side, sha, "ERROR", None, f"no_{side}_policy")
 +    evaluator, policy = target / EVALUATOR, target / POLICY
@@ -434,13 +489,18 @@ index 0000000..432846f
 +    return Evaluation(side, sha, outcome, proc.returncode, reason, proc.stdout)
 +
 +
++def _cell(text: str) -> str:
++    """Text safe inside one Markdown table cell."""
++    return text.replace("\\", "\\\\").replace("|", "\\|").replace("\r", " ").replace("\n", " ").replace("<", "&lt;")
++
++
 +def write_summary(path: str, evaluations: list[Evaluation], passed: bool) -> None:
 +    lines = [f"## Guardrail gate: {'PASS' if passed else '**FAIL**'}\n"]
 +    for ev in evaluations:
 +        lines.append(f"\n### {ev.side} (`{ev.sha[:12]}`): {ev.outcome} {ev.reason}\n\n")
 +        lines.append("| Rule | Result | Detail |\n|---|---|---|\n")
 +        for rule, result, detail in ev.results():
-+            lines.append(f"| {rule} | {'pass' if result == 'pass' else '**fail**'} | {detail.strip(chr(34))} |\n")
++            lines.append(f"| {_cell(rule)} | {'pass' if result == 'pass' else '**fail**'} | {_cell(detail.strip(chr(34)))} |\n")
 +    with open(path, "a", encoding="utf-8") as handle:
 +        handle.writelines(lines)
 +
@@ -471,7 +531,7 @@ index 0000000..432846f
 +            print(f"event=guardrails_refused reason={ev.reason}")
 +        exit_code = "none" if ev.exit_code is None else ev.exit_code
 +        print(f"evaluation={ev.side} sha={ev.sha} outcome={ev.outcome} exit={exit_code} reason={ev.reason or 'none'}")
-+    passed = combine([ev.outcome for ev in evaluations])
++    passed = combine([(ev.side, ev.outcome) for ev in evaluations])
 +    print(f"gate=guardrails result={'PASS' if passed else 'FAIL'}")
 +    if not passed:
 +        print("::error title=guardrail gate::both the applicable and the candidate evaluation must pass")
@@ -497,10 +557,10 @@ index 0000000..432846f
 +    sys.exit(main())
 diff --git a/scripts/tests/test_gate.py b/scripts/tests/test_gate.py
 new file mode 100644
-index 0000000..edcfa8c
+index 0000000..1b66ea2
 --- /dev/null
 +++ b/scripts/tests/test_gate.py
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,316 @@
 +"""The guardrail gate (A2 plan §3.3.2, §7 T01-T05, §13 C1 T17, C9 T21).
 +
 +Stub evaluators are committed in temporary git repositories, so that each test goes
@@ -532,10 +592,26 @@ index 0000000..edcfa8c
 +    print("stub=missing_env"); sys.exit(6)
 +print("stub={name}")
 +behaviour = "{behaviour}"
++RULES = ["G1", "G2", "G3", "G4", "G5", "G6"]
++def emit(rules, failing=()):
++    for rule in rules:
++        print(f'guardrail={{rule}} result={{"fail" if rule in failing else "pass"}} detail="x"')
 +if behaviour == "pass":
-+    print('guardrail=G1 result=pass detail="ok"'); sys.exit(0)
++    emit(RULES); sys.exit(0)
 +if behaviour == "fail":
-+    print('guardrail=G1 result=pass detail="ok"'); print('guardrail=G5 result=fail detail="no"'); sys.exit(1)
++    emit(RULES, failing=("G5",)); sys.exit(1)
++if behaviour == "only_g1":
++    emit(["G1"]); sys.exit(0)
++if behaviour == "missing_g5":
++    emit(["G1", "G2", "G3", "G4", "G6"]); sys.exit(0)
++if behaviour == "unknown":
++    emit(RULES + ["G7"]); sys.exit(0)
++if behaviour == "duplicate":
++    emit(RULES + ["G3"]); sys.exit(0)
++if behaviour == "malformed":
++    emit(RULES); print("guardrail=G6 result=maybe"); sys.exit(0)
++if behaviour == "fail_exit0":
++    emit(RULES, failing=("G2",)); sys.exit(0)
 +if behaviour == "exit2":
 +    print("event=guardrails_refused reason=missing_input"); sys.exit(2)
 +if behaviour == "exit3":
@@ -645,10 +721,39 @@ index 0000000..edcfa8c
 +        self.assertFalse(passed)
 +        self.assertEqual(ev["applicable"].reason, "no_applicable_evaluator")
 +
-+    def test_combine_is_strict(self) -> None:
-+        self.assertTrue(guardrails_gate.combine(["PASS", "PASS"]))
-+        for outcomes in (["PASS", "FAIL"], ["ERROR", "PASS"], [], ["PASS", "ERROR"]):
-+            self.assertFalse(guardrails_gate.combine(outcomes))
++    def test_b1_incomplete_or_invalid_result_set_is_error(self) -> None:
++        cases = {"only_g1": "incomplete_results", "missing_g5": "incomplete_results", "unknown": "unknown_rule",
++                 "duplicate": "duplicate_rule", "malformed": "malformed_result", "fail_exit0": "inconsistent_output"}
++        for behaviour, reason in cases.items():
++            for side in ("applicable", "candidate"):
++                with self.subTest(behaviour=behaviour, side=side):
++                    pair = (behaviour, "pass") if side == "applicable" else ("pass", behaviour)
++                    passed, ev, out = self.pair(*pair)
++                    self.assertFalse(passed)
++                    self.assertEqual((ev[side].outcome, ev[side].reason), ("ERROR", reason), out)
++
++    def test_b1_classify(self) -> None:
++        full = "".join(f'guardrail=G{n} result=pass detail="x"\n' for n in range(1, 7))
++        self.assertEqual(guardrails_gate.classify(0, full), ("PASS", ""))
++        self.assertEqual(guardrails_gate.classify(0, 'guardrail=G1 result=pass detail="x"\n')[0], "ERROR")
++        self.assertEqual(guardrails_gate.classify(0, "")[0], "ERROR")
++        self.assertEqual(guardrails_gate.classify(1, full)[0], "ERROR")
++        self.assertEqual(guardrails_gate.classify(2, full)[0], "ERROR")
++
++    def test_m1_combine_requires_exactly_both_sides(self) -> None:
++        self.assertTrue(guardrails_gate.combine([("applicable", "PASS"), ("candidate", "PASS")]))
++        for evaluations in ([("applicable", "PASS")], [], [("candidate", "PASS"), ("candidate", "PASS")],
++                            [("applicable", "PASS"), ("candidate", "FAIL")],
++                            [("applicable", "PASS"), ("candidate", "PASS"), ("candidate", "PASS")],
++                            [("applicable", "ERROR"), ("candidate", "PASS")]):
++            with self.subTest(evaluations=evaluations):
++                self.assertFalse(guardrails_gate.combine(evaluations))
++
++    def test_m2_extraction_timeout(self) -> None:
++        head = self.commit_stub("candidate", "pass")
++        with tempfile.TemporaryDirectory() as tmp:
++            ev = guardrails_gate.run_evaluation("applicable", head, self.dir, {"PR_TITLE": "t"}, Path(tmp), 0.000001)
++        self.assertEqual((ev.outcome, ev.reason), ("ERROR", "extraction_timeout"))
 +
 +
 +class GateInputTest(StubRepo):
@@ -729,6 +834,9 @@ index 0000000..edcfa8c
 +        self.assertIn("### applicable", text)
 +        self.assertIn("| G5 | **fail** |", text)
 +
++    def test_m4_cell_escaping(self) -> None:
++        self.assertEqual(guardrails_gate._cell("a|b\nc<d"), "a\\|b c&lt;d")
++
 +
 +@unittest.skipUnless(shutil.which("git"), "git not installed")
 +class A1CompatibilityTest(unittest.TestCase):
@@ -788,10 +896,10 @@ index 4a6ed15..10c1b9d 100644
 
 diff --git a/scripts/tests/test_obs_check.py b/scripts/tests/test_obs_check.py
 new file mode 100644
-index 0000000..8b1325f
+index 0000000..3e5fea2
 --- /dev/null
 +++ b/scripts/tests/test_obs_check.py
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,124 @@
 +"""The obs-check probe checker (A2 plan §3.3.5, §7 T11, §13 C3 T19-T20).
 +
 +Stub commands stand for the private tooling's ``GOV_OBS_CHECK``.
@@ -820,6 +928,10 @@ index 0000000..8b1325f
 +mode = "{mode}"
 +if mode == "echo":
 +    print("event=governance_probe result=found probe_id=" + probe_id); sys.exit(0)
++if mode == "chatty":
++    print("querying https://loki.example.invalid/api with payload {{x}}")
++    print("event=governance_probe result=found probe_id=" + probe_id)
++    print("debug: secret-looking-noise", file=sys.stderr); sys.exit(0)
 +if mode == "other":
 +    print("event=governance_probe result=found probe_id={stale}"); sys.exit(0)
 +if mode == "malformed":
@@ -869,6 +981,14 @@ index 0000000..8b1325f
 +                self.assertEqual(code, 2)
 +                self.assertIn(f"event=gov_refused capability=obs-check reason={reason}", err)
 +
++    def test_m3_only_event_lines_are_forwarded(self) -> None:
++        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
++            code = gov_probe.probe(self.command("chatty"), 10)
++        self.assertEqual(code, 0)
++        self.assertNotIn("example.invalid", out.getvalue())
++        self.assertNotIn("noise", err.getvalue())
++        self.assertIn("event=governance_probe result=found", out.getvalue())
++
 +    def test_t20_outer_timeout(self) -> None:
 +        code, err = self.probe("hang", timeout=1)
 +        self.assertEqual(code, 2)
@@ -906,7 +1026,7 @@ index 0000000..8b1325f
 +    unittest.main()
 diff --git a/scripts/tests/test_selfjudge.py b/scripts/tests/test_selfjudge.py
 new file mode 100644
-index 0000000..e5452db
+index 0000000..d79aec5
 --- /dev/null
 +++ b/scripts/tests/test_selfjudge.py
 @@ -0,0 +1,207 @@
@@ -990,7 +1110,7 @@ index 0000000..e5452db
 +        self.assertFalse(applicable.ok, applicable.detail)
 +        self.assertTrue(candidate.ok, candidate.detail)
 +        outcome = lambda r: "PASS" if r.ok else "FAIL"  # noqa: E731
-+        self.assertFalse(guardrails_gate.combine([outcome(applicable), outcome(candidate)]))
++        self.assertFalse(guardrails_gate.combine([("applicable", outcome(applicable)), ("candidate", outcome(candidate))]))
 +
 +
 +@unittest.skipUnless(shutil.which("git"), "git not installed")
@@ -1119,15 +1239,17 @@ index 0000000..e5452db
 +    unittest.main()
 diff --git a/scripts/tests/test_settings.py b/scripts/tests/test_settings.py
 new file mode 100644
-index 0000000..44274e8
+index 0000000..82ab7c3
 --- /dev/null
 +++ b/scripts/tests/test_settings.py
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,102 @@
 +"""Claude Code deny rules and the setup record (A2 plan §7 T12-T13, §13 C2 T22).
 +
-+Claude Code matches rules itself; these static tests check that the committed rules,
-+read with glob semantics (``*`` matches any text), deny and allow what the plan says.
-+The live check in Claude Code is T16, recorded in the evidence.
++Claude Code matches rules itself; these static tests model its documented behaviour
++(https://code.claude.com/docs/en/permissions, checked 2026-12-23): ``*`` matches any
++text including spaces, the rule matches the whole subcommand, and a compound command
++is split on ``&&``, ``||``, ``;``, ``|``, ``|&``, ``&`` and newlines, a deny rule
++applying when any subcommand matches. The live check in Claude Code is T16.
 +"""
 +
 +from __future__ import annotations
@@ -1152,8 +1274,12 @@ index 0000000..44274e8
 +    return any(fnmatch.fnmatchcase(f"./{path}", pattern) for pattern in rules("Read"))
 +
 +
++SEPARATORS = re.compile(r"\|&|&&|\|\||;|\||&|\n")
++
++
 +def bash_denied(command: str) -> bool:
-+    return any(fnmatch.fnmatchcase(command, pattern) for pattern in rules("Bash"))
++    subcommands = [part.strip() for part in SEPARATORS.split(command) if part.strip()]
++    return any(fnmatch.fnmatchcase(sub, pattern) for sub in subcommands for pattern in rules("Bash"))
 +
 +
 +class EnvReadRulesTest(unittest.TestCase):
@@ -1179,13 +1305,20 @@ index 0000000..44274e8
 +
 +    def test_pushes_to_main_denied(self) -> None:
 +        for command in ("git push origin main", "git push -f origin main", "git push origin HEAD:main",
-+                        "git push origin x:main", "git push --force-with-lease origin main"):
++                        "git push origin x:main", "git push --force-with-lease origin main",
++                        # B2 of the pr_review of PR #7: any remote, any position, several refspecs
++                        "git push upstream main", "git push origin feature main", "git push origin main --force",
++                        "git push upstream feature main --tags", "git push origin +main", "git push origin +x:main",
++                        "git push origin HEAD:refs/heads/main", "git push -u upstream feature:main",
++                        "echo ok && git push upstream main"):
 +            with self.subTest(command=command):
 +                self.assertTrue(bash_denied(command))
 +
 +    def test_branch_push_followed_by_main_allowed(self) -> None:
 +        for command in ("git push -u origin chore/x && gh pr create --base main",
-+                        "git push -u origin chore/cvn-n017-ea-s02-github-governance"):
++                        "git push -u origin chore/cvn-n017-ea-s02-github-governance",
++                        "git push origin chore/main-fix", "git push origin main-fix",
++                        "git push -u upstream chore/x; gh pr create --base main --title x"):
 +            with self.subTest(command=command):
 +                self.assertFalse(bash_denied(command))
 +
@@ -1216,24 +1349,18 @@ index 0000000..44274e8
 
 ## 7. Question for the committee
 
-1. Does the gate implement the plan's applicable-and-candidate contract, including the compatibility with A1's evaluator, the three-SHA rule and the error classification, without a path by which a failing or erroring evaluation yields `PASS`?
-2. Does the probe checker give no default success, and is the caller-generated id sufficient against a replayed success?
-3. Do the narrowed `git push` deny patterns still deny every push that targets `main` that the old ones denied, other than commands that merely mention `main` after a branch push?
-4. Are the departures of §5 acceptable without a plan revision?
+1. Is B1 closed: can an incomplete, duplicated, unknown or malformed result set, or any non-`PASS` side, still contribute to a gate `PASS`?
+2. Is B2 closed: is every push targeting `main` that the A1 rules denied still denied, independently of the remote name and refspec position, with the branch-push-and-PR-creation case allowed?
+3. Are the corrections M1–M4 adequate, and does any change since revision 1 alter what was accepted (three-SHA rule, probe contract, R10 mitigation, departures)?
 
 ---
 
 ## Verdict
 
-**Verdict**: `REJECTED` · **Date**: 2026-12-23 · **Committee session**: `9c42415c` (owner's manual review, not recorded in the governance tooling) · **Meeting**: not recorded
+**Verdict**: `PASSED | REJECTED | INCONCLUSIVE` · **Date**: YYYY-MM-DD · **Committee session**: `<8 hex>` · **Meeting**: `meeting#<n>`
 
 **Blockers**:
 
-- B1 — Incomplete evaluator output can yield PASS (`scripts/guardrails_gate.py`, `classify()`). Require a complete, unique and valid G1–G6 result set; regression tests for missing, duplicate, unknown and malformed results.
-- B2 — Regression in the `main` push deny rules (`.claude/settings.json`, T13). Pushes targeting `main` previously denied (another remote name, several refspecs) are no longer denied. Restore coverage independently of remote name and reference position, keeping the branch-push-and-PR-creation case.
-
-Non-blocking: M1 `combine()` must require exactly two evaluations; M2 bound the `git archive` extraction; M3 `gov_probe.py` forwards only `event=` lines; M4 escape result details in the summary; M5 check CI on the final head before merge.
-
-**Owner decision**: pending.
+**Owner decision**:
 
 **Waiver**:
