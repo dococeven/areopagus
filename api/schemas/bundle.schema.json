@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/areopagus/schemas/bundle.schema.json",
   "title": "Areopagus bundle manifest",
-  "description": "The manifest (bundle.yaml, read as JSON data) of the private bundle of panels, prompts and contexts (A0005). It holds composition only: no price, no input bound, no model limit (those live in the approved model catalogue) and no canary (each prompt file carries its own). Rules that JSON Schema cannot express (unique ids, models present and enabled in the catalogue, max_tokens within the catalogue limit, supported effort, permitted fallback, quorum within the number of experts, panel cap within the server maximum, confined file paths, one canary per prompt file) are checked by the loader; see documentation/design/areopagus.md.",
+  "description": "The manifest (bundle.yaml, read as JSON data) of the private bundle of panels, prompts and contexts (A0005). It holds composition only: no price, no input bound, no model limit (those live in the approved model catalogue) and no canary (each prompt file carries its own). Rules that JSON Schema cannot express (unique ids, models present in the catalogue (a disabled model is refused by the gate at reservation, not at load), max_tokens within the catalogue limit, supported effort, permitted fallback, quorum within the number of experts, panel cap within the server maximum, confined file paths, one canary per prompt file) are checked by the loader; see documentation/design/areopagus.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "bundle_version", "panels", "contexts"],

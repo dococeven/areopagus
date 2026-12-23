@@ -73,7 +73,7 @@
         "tokens_per_byte": { "$ref": "#/$defs/PositiveDecimal" },
         "overhead_tokens": { "type": "integer", "minimum": 0, "maximum": 1000000 },
         "source": { "type": "string", "minLength": 1, "maxLength": 300 },
-        "verified_on": { "type": "string", "format": "date" }
+        "verified_on": { "type": "string", "format": "date", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" }
       }
     },
     "Model": {

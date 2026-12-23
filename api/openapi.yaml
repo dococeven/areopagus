@@ -558,9 +558,10 @@ components:
       type: string
       pattern: '^[0-9a-f]{8}$'
     MoneyAmount:
-      description: Decimal string in USD, zero or positive, at most six decimals.
+      description: Decimal string in USD, zero or positive, at most six decimals. No upper bound on the integer part, so that a charge above every cap after a level-3 divergence stays representable (design section 6.1).
       type: string
-      pattern: '^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$'
+      maxLength: 40
+      pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,6})?$'
     PositiveMoneyAmount:
       description: Decimal string in USD, strictly positive, at most six decimals; every representation of zero is refused.
       type: string
@@ -616,11 +617,12 @@ components:
         - timeout
         - request_rejected
         - model_mismatch
+        - usage_overrun
         - model_not_allowed
         - gate_refused
     AttemptOutcome:
       type: string
-      enum: [settled, released, unknown, request_rejected, model_mismatch]
+      enum: [settled, released, unknown, request_rejected, model_mismatch, usage_overrun]
     CancellationReason:
       type: string
       enum: [client_request]
@@ -743,7 +745,7 @@ components:
     Estimate:
       type: object
       additionalProperties: false
-      required: [low_usd, high_usd, catalogue_version, price_version, panel, context, experts]
+      required: [low_usd, high_usd, catalogue_version, price_version, panel, context, experts, input_bounds]
       properties:
         low_usd: { $ref: '#/components/schemas/MoneyAmount' }
         high_usd:
@@ -756,6 +758,20 @@ components:
         experts:
           type: array
           items: { $ref: '#/components/schemas/Id' }
+        input_bounds:
+          description: The input bound used for each node and model of the estimate, declared fallbacks included (design section 3.4).
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [node, model, input_tokens_bound]
+            properties:
+              node:
+                description: The expert id, or `consolidator`.
+                type: string
+                pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+              model: { type: string }
+              input_tokens_bound: { type: integer, minimum: 1 }
     Links:
       type: object
       additionalProperties: false

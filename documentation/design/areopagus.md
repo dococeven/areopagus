@@ -124,7 +124,7 @@ Acceptance (B5): a replay after the panel was removed from the bundle and the ca
 
 ### 3.4 Estimates
 
-`POST /v1/estimates` takes the review body, applies steps 1–8 and 10, and computes `low_usd` (every expert and the consolidator at the input bound only, no output) and `high_usd` (the worst case the gates would reserve: input bound plus `max_tokens` at the highest applicable price, for every node including declared fallbacks). No review, no reservation, no scan, no model call, no provider token counting (plan D4).
+`POST /v1/estimates` takes the review body, applies steps 1–6, 8 and 10 (no `Idempotency-Key`: an estimate creates nothing), and computes `low_usd` (every expert and the consolidator at the input bound only, no output) and `high_usd` (the worst case the gates would reserve: input bound plus `max_tokens` at the highest applicable price, for every node including declared fallbacks). The response returns, for each node and model, the `input_tokens_bound` used (`Estimate.input_bounds`). No review, no reservation, no scan, no model call, no provider token counting (plan D4).
 
 ## 4. Review lifecycle
 
@@ -152,7 +152,9 @@ The same constraints apply to `Review` and `ReviewSummary`, which both carry `ca
 | `cancelled`, `completed`, `failed` | No change | `200` with the final status (A0014) |
 | Another client's review, or absent | — | `404 not_found` |
 
-- The final status is written by one conditional update (`… WHERE status IN ('queued', 'running')`). The first committed final status wins, cancel or completion; only the winner writes the terminal event to the outbox.
+- A cancel of a `queued` review is one conditional update `… SET status = 'cancelled' WHERE review_id = ? AND status = 'queued'`. If it changes no row, the worker claimed the review meanwhile (its claim is `… SET status = 'running' WHERE status = 'queued'`): the handler follows the `running` path, `… SET cancel_requested = 1 WHERE review_id = ? AND status = 'running'`, and answers `202`; if that changes no row either, the review is final and the handler answers `200` with it.
+- Every reservation transaction of the gate requires `status = 'running' AND cancel_requested = 0` on the review row; otherwise no reservation is made and the run stops.
+- The final status of a running review is written by one conditional update (`… WHERE status = 'running'`). The first committed final status wins, cancel or completion; only the winner writes the terminal event to the outbox, with the cost of every attempt of the review.
 - A cancel never starts a model call: the gate checks `cancel_requested` before every reservation.
 - A cancel never releases a reservation in `DISPATCH_INTENT`. A call in flight is waited for up to its timeout; its row becomes `SETTLED` or `UNKNOWN`, and its cost is part of the cancelled review's cost.
 - A cancel never overwrites a final result.
@@ -210,8 +212,8 @@ Quorum and mandatory experts are always the panel's (§3.2). Property tests (Hyp
 
 ### 6.1 Types and rounding
 
-- `MoneyAmount`: decimal string ≥ 0, at most six decimals. Costs, estimates, remaining budgets.
-- `PositiveMoneyAmount`: the same pattern, and every representation of zero refused (`"0"`, `"0.0"`, …, `"0.000000"`). `budget_usd`, caps, prices.
+- `MoneyAmount`: decimal string ≥ 0, at most six decimals, no upper bound on the integer part (at most 40 characters). Costs, estimates, remaining budgets: a charge after a level-3 divergence may exceed every cap (§7.4) and must stay representable.
+- `PositiveMoneyAmount`: decimal string > 0, at most six integer digits and six decimals, every representation of zero refused (`"0"`, `"0.0"`, …, `"0.000000"`). `budget_usd`, caps, prices.
 - Arithmetic in `Decimal` at full precision; every amount reserved or charged is rounded up to 0.000001 USD (`ROUND_CEILING`).
 
 ### 6.2 Caps
@@ -241,7 +243,7 @@ Each attempt records:
 |---|---|
 | `reserved_usd` | The worst case reserved by the gate |
 | `actual_usd` | Cost from the provider's usage at the catalogue price; `null` when the usage is unknown |
-| `charged_usd` | Held against the caps: `actual_usd` on a normal settlement; the higher of reserved and actual on `model_mismatch`; `reserved_usd` when the usage is unknown |
+| `charged_usd` | Held against the caps: `reserved_usd` from the reservation's creation until it is settled (`RESERVED` and `DISPATCH_INTENT` rows count in full); `0` once `RELEASED`; `actual_usd` on a normal settlement; the higher of reserved and actual on `model_mismatch` or `usage_overrun`; `reserved_usd` when the usage is unknown |
 | `reconciliation_status` | `not_needed`, `pending`, `reconciled` |
 | `usage` | The provider's token counts; `null` when the usage is unknown (no response, or a response without usage) |
 | `attempt_id` | The ledger row's opaque id (UUID), exposed in `ModelCall` and carried by the reservation events, so that the record, the ledger and the events can be reconciled |
@@ -262,6 +264,7 @@ Only `src/areopagus/model/` imports `langchain_anthropic` or `anthropic` (A0002)
 ChatAnthropic(
     model=<model of the node>,          # from the bundle, checked against the catalogue
     max_tokens=<max_tokens of the node>,
+    effort=<effort of the node>,         # alias of `reasoning_effort`; sets output_config.effort
     max_retries=0,                       # A0007 invariant 4
     http_client=<egress sync client>,    # src/areopagus/egress/, trust_env=False
     http_async_client=<egress async client>,
@@ -270,7 +273,7 @@ ChatAnthropic(
 structured = client.with_structured_output(<Pydantic schema>, method="json_schema", include_raw=True)
 ```
 
-`method="json_schema"` is required: the default `function_calling` uses a forced tool call, which A0016 invariant 1 forbids. No `betas`, no `model_kwargs` in v1.
+`method="json_schema"` is required: the default `function_calling` uses a forced tool call, which A0016 invariant 1 forbids. No `betas`, no `model_kwargs` in v1. In `langchain-anthropic` 1.9.3, `ChatAnthropic.reasoning_effort` (alias `effort`) configures `output_config.effort`; without it the model runs at its default effort, so the node's effort would be ignored silently (verified in the package source on 2026-12-23; B2 checks it again for the pinned version).
 
 ### 7.2 Level 1: names banned in code
 
@@ -278,11 +281,11 @@ An AST check (from B2) refuses in `src/`: `fallbacks`; any string starting with 
 
 ### 7.3 Level 2: the final HTTP request
 
-The `httpx` transport of `src/areopagus/egress/` receives each attempt's binding from the gate: `attempt_id`, model, `max_tokens`, catalogue and price versions. Before any byte is sent, after LangChain and the SDK have built the request, it refuses unless:
+The `httpx` transport of `src/areopagus/egress/` receives each attempt's binding from the gate: `attempt_id`, model, `max_tokens`, effort, catalogue and price versions. Before any byte is sent, after LangChain and the SDK have built the request, it refuses unless:
 
 - the host is the provider's API, the method `POST`, the path the Messages path;
 - the JSON body has only keys of the allow list: `model`, `max_tokens`, `messages`, `system`, `output_config`, `thinking`, `metadata`, `stream` (checked against the pinned SDK in B2; a key the SDK always sends is added only by a reviewed change of this list);
-- `model` and `max_tokens` equal the binding;
+- `model`, `max_tokens` and `output_config.effort` equal the binding;
 - the `anthropic-beta` header holds only allowed betas; the list is empty in v1;
 - no `tools`, no `tool_choice`, no `fallbacks`;
 - the attempt's ledger row is still `RESERVED`.
@@ -303,9 +306,9 @@ Tests (B2), on the fake provider: two concurrent requests for one attempt; a sec
 
 ### 7.4 Level 3: the response
 
-The model node checks that the returned `model` equals the binding, that no content block has type `fallback`, and that `usage.iterations` holds only the expected message. On a divergence: the expert fails `model_mismatch`; `charged_usd` is the higher of the reservation and the actual cost at the actual model's catalogue price, or the reservation with `UNKNOWN` if that price or the usage is missing; a charge above the reservation counts against the daily caps even beyond them and emits `cap_overrun`; the spend state becomes `RECONCILIATION_REQUIRED` (§6.5).
+The model node checks that the returned `model` equals the binding, that no content block has type `fallback`, that `usage.iterations` holds only the expected message, and that the usage stays within the reserved bounds: `input_tokens + cache_read_input_tokens + cache_creation_input_tokens ≤ input_tokens_bound` and `output_tokens ≤ max_tokens`. On a model divergence the expert fails `model_mismatch`; on a usage beyond a bound it fails `usage_overrun` (event `usage_overrun`). In both cases: `charged_usd` is the higher of the reservation and the actual cost at the actual model's catalogue price, or the reservation with `UNKNOWN` if that price or the usage is missing; a charge above the reservation counts against the daily caps even beyond them and emits `cap_overrun`; the spend state becomes `RECONCILIATION_REQUIRED` (§6.5).
 
-Tests: B2 (substituted model, `fallback` block, extra iteration, on the fake provider); B3 (settlement above the reservation, `cap_overrun`, `RECONCILIATION_REQUIRED` across a restart).
+Tests: B2 (substituted model, `fallback` block, extra iteration, input usage one token above `input_tokens_bound`, output usage one token above `max_tokens`, on the fake provider, each following this path); B3 (settlement above the reservation, `cap_overrun`, `RECONCILIATION_REQUIRED` across a restart).
 
 ### 7.5 Refusals, truncation, errors
 
@@ -330,7 +333,7 @@ A model is disabled with `enabled: false`: it stays in the catalogue for history
 
 ### 8.3 Reload
 
-The bundle is loaded at start-up only in v1. The catalogue is reloaded like the client file (A0004 invariant 5): a valid new file is applied; an invalid one is refused with an event and the previous one stays.
+The bundle is loaded at start-up only in v1. The catalogue is reloaded like the client file (A0004 invariant 5): a valid new file is applied; an invalid one is refused with an event and the previous one stays. A new catalogue is also refused (`catalogue_rejected`) if the active bundle would break a loader invariant against it (§8.4): a referenced model removed, a node's `max_tokens` above the new `max_output_tokens`, a node's effort no longer supported, a declared fallback pair no longer permitted, an input bound removed with the real provider. `enabled: false` stays an accepted change: the gate refuses the model's new reservations (§8.2). So a reload never leaves a bundle that the next start-up would refuse.
 
 | Element | Rule for a running review |
 |---|---|
@@ -380,7 +383,7 @@ The events required by the ADRs are in `observability/README.md`, which also lis
 | `ledger_recovered` | Start-up recovery of the ledger (A0017 inv. 2) | counts per transition |
 | `reservation_created`, `reservation_settled`, `reservation_released`, `reservation_unknown`, `reservation_reconciled` | Each ledger transition | `review_id`, `attempt_id`, `expert`, `model`, `cost_usd`, `code` |
 | `request_rejected` | Level 2 refuses a request | `expert`, `model`, rule |
-| `model_mismatch`, `cap_overrun`, `spend_reconciliation_required` | §7.4, §6.5 | `expert`, `model` (bound), `cost_usd` |
+| `model_mismatch`, `usage_overrun`, `cap_overrun`, `spend_reconciliation_required` | §7.4, §6.5 | `expert`, `model` (bound), `cost_usd` |
 | `idempotency_replayed`, `idempotency_conflict` | §3.3 | `client_id`, `review_id` |
 | `review_cancel_requested` | Cancel accepted for a running review | `review_id`, `client_id` |
 | `review_cancelled` | Terminal: `cancelled` (A0008 inv. 3, amended) | `review_id`, `client_id`, `duration_ms`, `cost_usd`, `outcome`, `event_id` |
@@ -422,7 +425,7 @@ The sentinel is in every caller-controlled field and in the fake provider's erro
 | S25 | Consolidator failure |
 | S26 | Each mapping defect |
 | S27 | `request_rejected` |
-| S28 | `model_mismatch`, `cap_overrun`, `spend_reconciliation_required` |
+| S28 | `model_mismatch`, `usage_overrun`, `cap_overrun`, `spend_reconciliation_required` |
 | S29 | Failure of `record` |
 | S30 | Failure of each ledger write and of reconciliation |
 | S31 | Failure in each non-model node |
