@@ -77,7 +77,10 @@
       "additionalProperties": false,
       "required": ["id", "role", "model", "effort", "max_tokens", "prompt_file"],
       "properties": {
-        "id": { "$ref": "#/$defs/Id" },
+        "id": {
+          "description": "`consolidator` is reserved for the consolidator node (model calls, estimates, events) and cannot name an expert.",
+          "allOf": [{ "$ref": "#/$defs/Id" }, { "not": { "const": "consolidator" } }]
+        },
         "role": { "type": "string", "minLength": 1, "maxLength": 200 },
         "model": { "$ref": "#/$defs/ModelId" },
         "effort": { "$ref": "#/$defs/Effort" },

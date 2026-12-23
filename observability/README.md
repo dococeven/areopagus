@@ -29,7 +29,7 @@ Chain: OpenTelemetry (Python API and SDK, OTLP exporter) → collector → Loki 
 | `catalogue_reloaded`, `catalogue_rejected`, `bundle_rejected` | The model catalogue or the bundle is applied or refused | `code`, failed rule | A0005 inv. 2, A0014 inv. 3; design §8 |
 | `reservation_created`, `reservation_settled`, `reservation_released`, `reservation_unknown`, `reservation_reconciled` | Each spend-ledger transition | `review_id`, `attempt_id`, `expert`, `model`, `cost_usd`, `code` | A0014 inv. 3, A0017 inv. 2 |
 | `request_rejected` | The egress transport refuses a model request before sending | `expert`, `model`, rule | A0007 inv. 4; design §7.3 |
-| `model_mismatch`, `usage_overrun`, `cap_overrun`, `spend_reconciliation_required` | The provider answered with another model, extra iterations or usage beyond the reserved bounds; charge above a cap; spend state set | `expert`, `model`, `cost_usd` | A0007 inv. 4, A0014 inv. 3; design §6.5, §7.4 |
+| `model_mismatch`, `usage_overrun`, `cap_overrun`, `spend_reconciliation_required` | The provider answered with another model, extra iterations or usage beyond the reserved bounds; charge above the attempt's reservation (`cap_overrun`, counted against the daily caps even beyond them); spend state set | `expert`, `model`, `cost_usd` | A0007 inv. 4, A0014 inv. 3; design §6.5, §7.4 |
 | `ledger_recovered` | Start-up recovery of the spend ledger | counts per transition | A0017 inv. 2 |
 | `store_unavailable` | Admissions stop (full volume, `record` failure, integrity check) | `code` | A0017 inv. 7 |
 | `retention_purged` | A purge run ends | counts per class | A0017 inv. 5 |

@@ -350,6 +350,7 @@ The bundle is loaded at start-up only in v1. The catalogue is reloaded like the 
 | No additional properties | ✓ | |
 | Consolidator fully defined | ✓ | ✓ |
 | Ids unique per collection (panels, experts in a panel, contexts, catalogue models) | | ✓ |
+| `consolidator` reserved: no expert id equals it, so that a node id in model calls, estimates and events names one node | ✓ | |
 | Expert, consolidator and fallback models present in the catalogue | | ✓ |
 | Fallback pair permitted by the catalogue | | ✓ |
 | Quorum ≤ number of experts | | ✓ |
