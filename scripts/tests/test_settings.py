@@ -1,8 +1,10 @@
 """Claude Code deny rules and the setup record (A2 plan §7 T12-T13, §13 C2 T22).
 
-Claude Code matches rules itself; these static tests check that the committed rules,
-read with glob semantics (``*`` matches any text), deny and allow what the plan says.
-The live check in Claude Code is T16, recorded in the evidence.
+Claude Code matches rules itself; these static tests model its documented behaviour
+(https://code.claude.com/docs/en/permissions, checked 2026-12-23): ``*`` matches any
+text including spaces, the rule matches the whole subcommand, and a compound command
+is split on ``&&``, ``||``, ``;``, ``|``, ``|&``, ``&`` and newlines, a deny rule
+applying when any subcommand matches. The live check in Claude Code is T16.
 """
 
 from __future__ import annotations
@@ -27,8 +29,12 @@ def read_denied(path: str) -> bool:
     return any(fnmatch.fnmatchcase(f"./{path}", pattern) for pattern in rules("Read"))
 
 
+SEPARATORS = re.compile(r"\|&|&&|\|\||;|\||&|\n")
+
+
 def bash_denied(command: str) -> bool:
-    return any(fnmatch.fnmatchcase(command, pattern) for pattern in rules("Bash"))
+    subcommands = [part.strip() for part in SEPARATORS.split(command) if part.strip()]
+    return any(fnmatch.fnmatchcase(sub, pattern) for sub in subcommands for pattern in rules("Bash"))
 
 
 class EnvReadRulesTest(unittest.TestCase):
@@ -54,13 +60,20 @@ class PushRulesTest(unittest.TestCase):
 
     def test_pushes_to_main_denied(self) -> None:
         for command in ("git push origin main", "git push -f origin main", "git push origin HEAD:main",
-                        "git push origin x:main", "git push --force-with-lease origin main"):
+                        "git push origin x:main", "git push --force-with-lease origin main",
+                        # B2 of the pr_review of PR #7: any remote, any position, several refspecs
+                        "git push upstream main", "git push origin feature main", "git push origin main --force",
+                        "git push upstream feature main --tags", "git push origin +main", "git push origin +x:main",
+                        "git push origin HEAD:refs/heads/main", "git push -u upstream feature:main",
+                        "echo ok && git push upstream main"):
             with self.subTest(command=command):
                 self.assertTrue(bash_denied(command))
 
     def test_branch_push_followed_by_main_allowed(self) -> None:
         for command in ("git push -u origin chore/x && gh pr create --base main",
-                        "git push -u origin chore/cvn-n017-ea-s02-github-governance"):
+                        "git push -u origin chore/cvn-n017-ea-s02-github-governance",
+                        "git push origin chore/main-fix", "git push origin main-fix",
+                        "git push -u upstream chore/x; gh pr create --base main --title x"):
             with self.subTest(command=command):
                 self.assertFalse(bash_denied(command))
 

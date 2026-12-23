@@ -78,7 +78,7 @@ class PolicyInjectionTest(unittest.TestCase):
         self.assertFalse(applicable.ok, applicable.detail)
         self.assertTrue(candidate.ok, candidate.detail)
         outcome = lambda r: "PASS" if r.ok else "FAIL"  # noqa: E731
-        self.assertFalse(guardrails_gate.combine([outcome(applicable), outcome(candidate)]))
+        self.assertFalse(guardrails_gate.combine([("applicable", outcome(applicable)), ("candidate", outcome(candidate))]))
 
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")

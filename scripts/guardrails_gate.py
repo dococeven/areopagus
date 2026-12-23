@@ -15,12 +15,16 @@ environment variables ``PR_TITLE``, ``PR_BODY``, ``PR_LABELS``, ``BASE_SHA``,
 
 Outcome of one evaluation:
 
-- ``PASS``: exit 0 and at least one ``guardrail=... result=pass`` line, none failing;
-- ``FAIL``: exit 1 and at least one ``guardrail=... result=fail`` line;
-- ``ERROR``: anything else (exit 2 or another code, a crash, a timeout, no result
-  line, a missing evaluator or policy, a failed extraction).
+- ``PASS``: exit 0 and a complete result set: exactly one well-formed
+  ``guardrail=<rule> result=pass`` line for each of G1-G6, no other ``guardrail=``
+  line (no unknown, duplicate or malformed rule);
+- ``FAIL``: exit 1 and at least one well-formed ``result=fail`` line;
+- ``ERROR``: anything else (an incomplete or invalid result set with exit 0, exit 2
+  or another code, a crash, a timeout, a missing evaluator or policy, a failed or
+  timed-out extraction).
 
-The gate passes if and only if both outcomes are ``PASS``. It exits 0 on pass, 1
+The set G1-G6 is part of A1's interface: changing it takes two PRs. The gate passes
+if and only if exactly two evaluations, applicable and candidate, are ``PASS``. It exits 0 on pass, 1
 otherwise. The step summary is written by the gate, best effort: a failure to write
 it never changes the exit code.
 """
@@ -43,6 +47,8 @@ POLICY = ".github/guardrails/policy.toml"
 EXTRACTED = (".github/guardrails", "scripts")
 INPUTS = ("PR_TITLE", "PR_BODY", "PR_LABELS", "BASE_SHA", "HEAD_SHA")
 DEFAULT_TIMEOUT = float(os.environ.get("GUARDRAILS_TIMEOUT", "120"))
+EXPECTED_RULES = ("G1", "G2", "G3", "G4", "G5", "G6")
+SIDES = ("applicable", "candidate")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 RESULT_LINE = re.compile(r"^guardrail=(?P<rule>\S+) result=(?P<result>pass|fail) detail=(?P<detail>.*)$")
 
@@ -65,28 +71,53 @@ class Evaluation:
         return found
 
 
+def result_set(stdout: str) -> tuple[list[tuple[str, str]], bool]:
+    """The (rule, result) pairs of the output, and whether every ``guardrail=`` line is well formed."""
+    pairs, well_formed = [], True
+    for line in stdout.splitlines():
+        if not line.startswith("guardrail="):
+            continue
+        match = RESULT_LINE.match(line)
+        if match is None:
+            well_formed = False
+        else:
+            pairs.append((match["rule"], match["result"]))
+    return pairs, well_formed
+
+
 def classify(exit_code: int, stdout: str) -> tuple[str, str]:
-    results = [m["result"] for m in map(RESULT_LINE.match, stdout.splitlines()) if m]
-    if exit_code == 0 and results and "fail" not in results:
-        return "PASS", ""
-    if exit_code == 1 and "fail" in results:
+    pairs, well_formed = result_set(stdout)
+    rules = [rule for rule, _ in pairs]
+    if exit_code == 1 and any(result == "fail" for _, result in pairs):
         return "FAIL", ""
-    if exit_code in (0, 1):
+    if exit_code != 0:
+        return "ERROR", f"exit_{exit_code}"
+    if not well_formed:
+        return "ERROR", "malformed_result"
+    if sorted(rules) != sorted(set(rules)):
+        return "ERROR", "duplicate_rule"
+    if set(rules) - set(EXPECTED_RULES):
+        return "ERROR", "unknown_rule"
+    if set(rules) != set(EXPECTED_RULES):
+        return "ERROR", "incomplete_results"
+    if any(result != "pass" for _, result in pairs):
         return "ERROR", "inconsistent_output"
-    return "ERROR", f"exit_{exit_code}"
+    return "PASS", ""
 
 
-def combine(outcomes: list[str]) -> bool:
-    """The gate passes if and only if every evaluation passed (both, in practice)."""
-    return bool(outcomes) and all(outcome == "PASS" for outcome in outcomes)
+def combine(evaluations: list[tuple[str, str]]) -> bool:
+    """Pass if and only if there are exactly the two sides, each once, both ``PASS``."""
+    sides = [side for side, _ in evaluations]
+    return sorted(sides) == sorted(SIDES) and all(outcome == "PASS" for _, outcome in evaluations)
 
 
-def extract(repo: Path, sha: str, target: Path) -> None:
+def extract(repo: Path, sha: str, target: Path, timeout: float = DEFAULT_TIMEOUT) -> None:
     """Extract the evaluator and policy directories of one commit into ``target``."""
     archive = subprocess.run(
         ["git", "-C", str(repo), "archive", "--format=tar", sha, *EXTRACTED],
         capture_output=True,
         check=True,
+        timeout=timeout,
     ).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(target, filter="data")
@@ -96,7 +127,9 @@ def run_evaluation(side: str, sha: str, repo: Path, env: dict[str, str], workdir
     target = workdir / side
     target.mkdir(parents=True)
     try:
-        extract(repo, sha, target)
+        extract(repo, sha, target, timeout)
+    except subprocess.TimeoutExpired:
+        return Evaluation(side, sha, "ERROR", None, "extraction_timeout")
     except (subprocess.CalledProcessError, tarfile.TarError, OSError):
         return Evaluation(side, sha, "ERROR", None, f"no_{side}_policy")
     evaluator, policy = target / EVALUATOR, target / POLICY
@@ -120,13 +153,18 @@ def run_evaluation(side: str, sha: str, repo: Path, env: dict[str, str], workdir
     return Evaluation(side, sha, outcome, proc.returncode, reason, proc.stdout)
 
 
+def _cell(text: str) -> str:
+    """Text safe inside one Markdown table cell."""
+    return text.replace("\\", "\\\\").replace("|", "\\|").replace("\r", " ").replace("\n", " ").replace("<", "&lt;")
+
+
 def write_summary(path: str, evaluations: list[Evaluation], passed: bool) -> None:
     lines = [f"## Guardrail gate: {'PASS' if passed else '**FAIL**'}\n"]
     for ev in evaluations:
         lines.append(f"\n### {ev.side} (`{ev.sha[:12]}`): {ev.outcome} {ev.reason}\n\n")
         lines.append("| Rule | Result | Detail |\n|---|---|---|\n")
         for rule, result, detail in ev.results():
-            lines.append(f"| {rule} | {'pass' if result == 'pass' else '**fail**'} | {detail.strip(chr(34))} |\n")
+            lines.append(f"| {_cell(rule)} | {'pass' if result == 'pass' else '**fail**'} | {_cell(detail.strip(chr(34)))} |\n")
     with open(path, "a", encoding="utf-8") as handle:
         handle.writelines(lines)
 
@@ -157,7 +195,7 @@ def gate(repo: Path, env: dict[str, str], timeout: float = DEFAULT_TIMEOUT) -> t
             print(f"event=guardrails_refused reason={ev.reason}")
         exit_code = "none" if ev.exit_code is None else ev.exit_code
         print(f"evaluation={ev.side} sha={ev.sha} outcome={ev.outcome} exit={exit_code} reason={ev.reason or 'none'}")
-    passed = combine([ev.outcome for ev in evaluations])
+    passed = combine([(ev.side, ev.outcome) for ev in evaluations])
     print(f"gate=guardrails result={'PASS' if passed else 'FAIL'}")
     if not passed:
         print("::error title=guardrail gate::both the applicable and the candidate evaluation must pass")

@@ -8,18 +8,20 @@ The caller, not the tooling, generates the ``probe_id``. The command is run as
 ``GOV_OBS_TIMEOUT``), longer than the probe's own 60 s. Success requires exit 0
 **and** the exact line ``event=governance_probe result=found probe_id=<the same uuid>``.
 Anything else is refused with exit 2 and ``event=gov_refused capability=obs-check``.
-Standard library only.
+Only ``event=`` lines of the command's output are passed on. Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import uuid
 
 DEFAULT_TIMEOUT = float(os.environ.get("GOV_OBS_TIMEOUT", "75"))
+EVENT_LINE = re.compile(r"^event=[a-z_]+( [a-z_]+=[A-Za-z0-9_.:-]+)*$")
 
 
 def refuse(reason: str, probe_id: str) -> int:
@@ -42,8 +44,14 @@ def probe(command: list[str], timeout: float, probe_id: str | None = None) -> in
         return refuse("timeout", probe_id)
     except OSError:
         return refuse("command_not_runnable", probe_id)
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
+    # Only structured event lines are passed on; any other output of the private
+    # tooling (addresses, queries, payloads) stays out of the caller's terminal.
+    for line in proc.stdout.splitlines():
+        if EVENT_LINE.match(line):
+            print(line)
+    for line in proc.stderr.splitlines():
+        if EVENT_LINE.match(line):
+            print(line, file=sys.stderr)
     if proc.returncode != 0:
         return refuse(f"probe_failed_exit_{proc.returncode}", probe_id)
     expected = f"event=governance_probe result=found probe_id={probe_id}"

@@ -29,10 +29,26 @@ if not all(name in os.environ for name in ("PR_TITLE", "BASE_SHA", "HEAD_SHA")):
     print("stub=missing_env"); sys.exit(6)
 print("stub={name}")
 behaviour = "{behaviour}"
+RULES = ["G1", "G2", "G3", "G4", "G5", "G6"]
+def emit(rules, failing=()):
+    for rule in rules:
+        print(f'guardrail={{rule}} result={{"fail" if rule in failing else "pass"}} detail="x"')
 if behaviour == "pass":
-    print('guardrail=G1 result=pass detail="ok"'); sys.exit(0)
+    emit(RULES); sys.exit(0)
 if behaviour == "fail":
-    print('guardrail=G1 result=pass detail="ok"'); print('guardrail=G5 result=fail detail="no"'); sys.exit(1)
+    emit(RULES, failing=("G5",)); sys.exit(1)
+if behaviour == "only_g1":
+    emit(["G1"]); sys.exit(0)
+if behaviour == "missing_g5":
+    emit(["G1", "G2", "G3", "G4", "G6"]); sys.exit(0)
+if behaviour == "unknown":
+    emit(RULES + ["G7"]); sys.exit(0)
+if behaviour == "duplicate":
+    emit(RULES + ["G3"]); sys.exit(0)
+if behaviour == "malformed":
+    emit(RULES); print("guardrail=G6 result=maybe"); sys.exit(0)
+if behaviour == "fail_exit0":
+    emit(RULES, failing=("G2",)); sys.exit(0)
 if behaviour == "exit2":
     print("event=guardrails_refused reason=missing_input"); sys.exit(2)
 if behaviour == "exit3":
@@ -142,10 +158,39 @@ class GateMatrixTest(StubRepo):
         self.assertFalse(passed)
         self.assertEqual(ev["applicable"].reason, "no_applicable_evaluator")
 
-    def test_combine_is_strict(self) -> None:
-        self.assertTrue(guardrails_gate.combine(["PASS", "PASS"]))
-        for outcomes in (["PASS", "FAIL"], ["ERROR", "PASS"], [], ["PASS", "ERROR"]):
-            self.assertFalse(guardrails_gate.combine(outcomes))
+    def test_b1_incomplete_or_invalid_result_set_is_error(self) -> None:
+        cases = {"only_g1": "incomplete_results", "missing_g5": "incomplete_results", "unknown": "unknown_rule",
+                 "duplicate": "duplicate_rule", "malformed": "malformed_result", "fail_exit0": "inconsistent_output"}
+        for behaviour, reason in cases.items():
+            for side in ("applicable", "candidate"):
+                with self.subTest(behaviour=behaviour, side=side):
+                    pair = (behaviour, "pass") if side == "applicable" else ("pass", behaviour)
+                    passed, ev, out = self.pair(*pair)
+                    self.assertFalse(passed)
+                    self.assertEqual((ev[side].outcome, ev[side].reason), ("ERROR", reason), out)
+
+    def test_b1_classify(self) -> None:
+        full = "".join(f'guardrail=G{n} result=pass detail="x"\n' for n in range(1, 7))
+        self.assertEqual(guardrails_gate.classify(0, full), ("PASS", ""))
+        self.assertEqual(guardrails_gate.classify(0, 'guardrail=G1 result=pass detail="x"\n')[0], "ERROR")
+        self.assertEqual(guardrails_gate.classify(0, "")[0], "ERROR")
+        self.assertEqual(guardrails_gate.classify(1, full)[0], "ERROR")
+        self.assertEqual(guardrails_gate.classify(2, full)[0], "ERROR")
+
+    def test_m1_combine_requires_exactly_both_sides(self) -> None:
+        self.assertTrue(guardrails_gate.combine([("applicable", "PASS"), ("candidate", "PASS")]))
+        for evaluations in ([("applicable", "PASS")], [], [("candidate", "PASS"), ("candidate", "PASS")],
+                            [("applicable", "PASS"), ("candidate", "FAIL")],
+                            [("applicable", "PASS"), ("candidate", "PASS"), ("candidate", "PASS")],
+                            [("applicable", "ERROR"), ("candidate", "PASS")]):
+            with self.subTest(evaluations=evaluations):
+                self.assertFalse(guardrails_gate.combine(evaluations))
+
+    def test_m2_extraction_timeout(self) -> None:
+        head = self.commit_stub("candidate", "pass")
+        with tempfile.TemporaryDirectory() as tmp:
+            ev = guardrails_gate.run_evaluation("applicable", head, self.dir, {"PR_TITLE": "t"}, Path(tmp), 0.000001)
+        self.assertEqual((ev.outcome, ev.reason), ("ERROR", "extraction_timeout"))
 
 
 class GateInputTest(StubRepo):
@@ -225,6 +270,9 @@ class SummaryTest(StubRepo):
         text = path.read_text(encoding="utf-8")
         self.assertIn("### applicable", text)
         self.assertIn("| G5 | **fail** |", text)
+
+    def test_m4_cell_escaping(self) -> None:
+        self.assertEqual(guardrails_gate._cell("a|b\nc<d"), "a\\|b c&lt;d")
 
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")

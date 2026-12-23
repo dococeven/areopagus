@@ -26,6 +26,10 @@ probe_id = args[args.index("--probe-id") + 1] if "--probe-id" in args else "none
 mode = "{mode}"
 if mode == "echo":
     print("event=governance_probe result=found probe_id=" + probe_id); sys.exit(0)
+if mode == "chatty":
+    print("querying https://loki.example.invalid/api with payload {{x}}")
+    print("event=governance_probe result=found probe_id=" + probe_id)
+    print("debug: secret-looking-noise", file=sys.stderr); sys.exit(0)
 if mode == "other":
     print("event=governance_probe result=found probe_id={stale}"); sys.exit(0)
 if mode == "malformed":
@@ -74,6 +78,14 @@ class ProbeTest(unittest.TestCase):
                 code, err = self.probe(mode)
                 self.assertEqual(code, 2)
                 self.assertIn(f"event=gov_refused capability=obs-check reason={reason}", err)
+
+    def test_m3_only_event_lines_are_forwarded(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = gov_probe.probe(self.command("chatty"), 10)
+        self.assertEqual(code, 0)
+        self.assertNotIn("example.invalid", out.getvalue())
+        self.assertNotIn("noise", err.getvalue())
+        self.assertIn("event=governance_probe result=found", out.getvalue())
 
     def test_t20_outer_timeout(self) -> None:
         code, err = self.probe("hang", timeout=1)
