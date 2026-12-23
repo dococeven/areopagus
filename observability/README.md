@@ -20,8 +20,24 @@ Chain: OpenTelemetry (Python API and SDK, OTLP exporter) → collector → Loki 
 | `review_failed` | Terminal: no verdict | `code` (e.g. `interrupted`, `output_rejected`, `store_unavailable`), spent cost | A0008 inv. 3 |
 | `budget_exceeded` | A gate refuses a reservation | `review_id`, cap reached | framing §8, A0014 inv. 3 |
 | `export_failed` | An OTLP export failed (also logged on stdout) | `code`, observability state | framing §8, A0013 inv. 2 |
+| `review_cancel_requested` | A cancel is accepted for a running review | `review_id`, `client_id` | A0014; design §4.2 |
+| `review_cancelled` | Terminal: the review reached `cancelled` | `review_id`, `client_id`, `duration_ms`, `cost_usd`, `outcome`, `event_id` | A0008 inv. 3 (amended by A3) |
+| `review_degraded` | Quorum reached with a non-mandatory expert failed | `review_id`, failed count | A0014; design §5 |
+| `idempotency_replayed`, `idempotency_conflict` | A replay of an admitted request; a key reused with another body | `client_id`, `review_id` | A0017 inv. 4; design §3.3 |
+| `rate_limited` | A client rate limit refused a request | `client_id` | A0004; design §2.3 |
+| `client_file_reloaded`, `client_file_refused` | A client file is applied or refused | `outcome`, client count, `code` | A0004 inv. 5 |
+| `catalogue_reloaded`, `catalogue_rejected`, `bundle_rejected` | The model catalogue or the bundle is applied or refused | `code`, failed rule | A0005 inv. 2, A0014 inv. 3; design §8 |
+| `reservation_created`, `reservation_settled`, `reservation_released`, `reservation_unknown`, `reservation_reconciled` | Each spend-ledger transition | `review_id`, `attempt_id`, `expert`, `model`, `cost_usd`, `code` | A0014 inv. 3, A0017 inv. 2 |
+| `request_rejected` | The egress transport refuses a model request before sending | `expert`, `model`, rule | A0007 inv. 4; design §7.3 |
+| `model_mismatch`, `usage_overrun`, `cap_overrun`, `spend_reconciliation_required` | The provider answered with another model, extra iterations or usage beyond the reserved bounds; charge above the attempt's reservation (`cap_overrun`, counted against the daily caps even beyond them); spend state set | `expert`, `model`, `cost_usd` | A0007 inv. 4, A0014 inv. 3; design §6.5, §7.4 |
+| `ledger_recovered` | Start-up recovery of the spend ledger | counts per transition | A0017 inv. 2 |
+| `store_unavailable` | Admissions stop (full volume, `record` failure, integrity check) | `code` | A0017 inv. 7 |
+| `retention_purged` | A purge run ends | counts per class | A0017 inv. 5 |
+| `backup_completed`, `backup_failed` | The daily backup ends | `duration_ms`, `code` | A0017 inv. 6 |
 
-Every review emits `review_requested` and exactly one terminal event (`review_completed`, `review_failed` or `review_refused`) with `review_id`, `client_id`, `duration_ms`, `outcome` and, on failure, `code` (A0008 invariant 3). Events that the ADRs require without fixing a name (client-file reload refused, A0004 inv. 5; store stop, A0017 inv. 7; retention purge counts, A0017 inv. 5; cancellation, A0014) are named in the design document (A3) and added here.
+Every review emits `review_requested` and exactly one terminal event (`review_completed`, `review_failed`, `review_cancelled` or `review_refused`) with `review_id`, `client_id`, `duration_ms`, `outcome` and, on failure, `code` (A0008 invariant 3). Terminal events of a stored review go through the outbox and carry a stable `event_id`: delivery is at least once, and consumers count distinct `event_id` (design §4.3). The events that the ADRs require without fixing a name are named in `documentation/design/areopagus.md` §9 and listed above.
+
+Labels stay low-cardinality: the collector promotes only `service_name` and `event` to Loki labels; `review_id`, `client_id` and the other fields stay in the record body.
 
 ## Golden fields
 

@@ -81,8 +81,10 @@ reviews:
         configuration. Check that every invariant is either checkable in the
         repository or marked *(process)* with its proof, that a change of an
         ADR comes with documentation/adr/index.md and
-        documentation/process/COMMITTEE_CONTEXT.md (G4), and that a decision is
-        superseded by a new ADR rather than rewritten.
+        documentation/process/COMMITTEE_CONTEXT.md (G4), and that a changed
+        decision of an `active` ADR is superseded by a new ADR rather than
+        rewritten; a `draft` ADR may be amended in place when its History line
+        names the Story and the decision (A0001 invariant 2).
     - path: "src/areopagus/engine/**"
       instructions: >-
         Check the A0016 rules: the graph is gate, expert x N (Send), screen,

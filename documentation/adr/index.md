@@ -1,6 +1,6 @@
 # Architecture decision records
 
-One file per decision (A0001). Status `draft` until the PR of Story `CVN-N017-EA-S01` merges, then `active`. A0009 invariant 1 was amended in wording by `CVN-N017-EA-S02` (example environment file renamed `env.example`).
+One file per decision (A0001). ADRs remain `draft` until an owner decision, recorded in the ADR's History line and in this index, activates them; merging a Story does not activate an ADR. A `draft` ADR may be amended in place with a History entry; an `active` ADR is changed only by a superseding ADR (A0001 invariant 2). Owner decision of 2026-12-23 (`CVN-N017-EA-S03`): A0001–A0017 remain `draft`, and the in-place amendments listed below are valid. A0009 invariant 1 was amended in wording by `CVN-N017-EA-S02` (example environment file renamed `env.example`). A0008 invariant 3 (`review_cancelled` terminal event) and A0014 invariant 3 (prices and input bounds from the approved model catalogue; no paid call without a verified input bound) were amended by `CVN-N017-EA-S03`. A0001 invariant 2 was amended by `CVN-N017-EA-S03`: superseding applies to `active` ADRs; a `draft` ADR is amended in place with a History note.
 CI checks that this list equals the set of `A*.md` files (`adr_index`); a PR that changes an ADR also changes this index and `documentation/process/COMMITTEE_CONTEXT.md` (G4).
 
 | ADR | Title | Status |

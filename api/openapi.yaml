@@ -1,0 +1,1343 @@
+openapi: 3.1.2
+info:
+  title: Areopagus API
+  version: 1.0.0
+  summary: Hosted, API-first review service. An expert committee advises; code computes the verdict.
+  description: |
+    The contract of Areopagus v1, written by hand (framing section 4.1). The server does not generate
+    an OpenAPI document; this file is the only contract, and contract tests check the running server
+    against it (from Story B1).
+
+    Rules that apply to every `/v1/*` operation:
+    - Authentication with `Authorization: Bearer areo_<client>_<secret>` in a global middleware, before
+      routing (A0004). A path outside this contract answers `404 not_found` after authentication.
+    - Every error is `application/problem+json` (RFC 9457) with a stable `code`. No error carries an
+      exception message, an input value, a caller-supplied property name or a provider body (A0008).
+    - Every request object refuses unknown properties (A0007).
+    - Money is a decimal string, never a JSON number (`MoneyAmount`, `PositiveMoneyAmount`).
+    - Every response carries `Cache-Control: no-store` and `X-Request-Id`.
+    - The order of checks, the review lifecycle, the idempotency and cancellation rules are in
+      `documentation/design/areopagus.md`.
+  license:
+    name: See the repository's LICENSE file
+    identifier: MIT
+servers:
+  - url: https://areopagus.example.invalid
+    description: Placeholder; the real host is deployment configuration.
+security:
+  - clientKey: []
+tags:
+  - name: reviews
+  - name: catalog
+  - name: internal
+    description: Cluster-internal; not routed from the ingress (A0003 invariant 8).
+paths:
+  /v1/reviews:
+    post:
+      tags: [reviews]
+      operationId: createReview
+      summary: Submit a review
+      description: |
+        Requires scope `reviews:create` and an `Idempotency-Key`. A refused request creates no review and
+        consumes no key. A replay of an admitted request (same client, same key, same canonical body)
+        returns `200` with the current state, whatever configuration changed since admission.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewRequest'
+      responses:
+        '202':
+          description: Admitted.
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewAccepted' }
+        '200':
+          description: Replay of an admitted request; current state, no new admission, reservation or run.
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      tags: [reviews]
+      operationId: listReviews
+      summary: List reviews, newest first
+      description: |
+        Requires `reviews:read` (own reviews) or `reviews:read_all` (every client's reviews). Keyset
+        pagination on (`created_at` descending, `review_id`); the cursor is opaque, bound to the client
+        and the filters, valid 24 hours, and stable under concurrent inserts.
+      parameters:
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/ReferenceProject'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/reviews/{review_id}:
+    get:
+      tags: [reviews]
+      operationId: getReview
+      summary: Status and result of a review
+      description: Requires `reviews:read` (own review) or `reviews:read_all`. Another client's review is `404`.
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      responses:
+        '200':
+          description: The review.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/reviews/{review_id}:cancel:
+    post:
+      tags: [reviews]
+      operationId: cancelReview
+      summary: Cancel a review
+      description: |
+        Requires `reviews:cancel`; the client's own reviews only, even with `reviews:read_all` (A0004).
+        Idempotent. `queued` becomes `cancelled` at once (`200`). `running` records the request and stops
+        at the next node boundary (`202`, `cancel_requested: true`). A review already in a final state is
+        returned unchanged (`200`, A0014). A cancel never releases a reservation in dispatch intent and
+        never starts a model call.
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      responses:
+        '200':
+          description: The review, now or already in a final state.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '202':
+          description: Cancellation requested for a running review.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/reviews/{review_id}/record:
+    get:
+      tags: [reviews]
+      operationId: getReviewRecord
+      summary: Full session record
+      description: |
+        Requires `reviews:read` (own review) or `reviews:read_all`. `committee-session` is the mapping of
+        a `completed` review (A0014 invariant 8); otherwise `409 not_exportable`. After content purge
+        (A0017 invariant 5), `json` keeps the retained fields and `markdown` and `committee-session`
+        answer `410 content_purged`.
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+        - $ref: '#/components/parameters/RecordFormat'
+      responses:
+        '200':
+          description: The record in the requested format.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Record'
+                  - $ref: '#/components/schemas/CommitteeSession'
+            text/markdown:
+              schema:
+                type: string
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/estimates:
+    post:
+      tags: [reviews]
+      operationId: createEstimate
+      summary: Estimate the cost of a review
+      description: |
+        Requires `reviews:create`. Same body as a review. Computed locally from the approved model
+        catalogue's input bounds and prices: no review, no reservation, no model call and no provider
+        token counting.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewRequest'
+      responses:
+        '200':
+          description: The estimate.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Estimate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/panels:
+    get:
+      tags: [catalog]
+      operationId: listPanels
+      summary: Panels and their experts, never the prompts
+      description: Requires `catalog:read` (A0005 invariant 3).
+      responses:
+        '200':
+          description: The panels of the loaded bundle.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [bundle_version, panels]
+                properties:
+                  bundle_version: { type: string }
+                  panels:
+                    type: array
+                    items: { $ref: '#/components/schemas/Panel' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/panels/{panel_id}:
+    get:
+      tags: [catalog]
+      operationId: getPanel
+      summary: One panel, never its prompts
+      description: Requires `catalog:read`.
+      parameters:
+        - $ref: '#/components/parameters/PanelId'
+      responses:
+        '200':
+          description: The panel.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Panel' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/contexts:
+    get:
+      tags: [catalog]
+      operationId: listContexts
+      summary: Contexts, never their content
+      description: Requires `catalog:read`.
+      responses:
+        '200':
+          description: The contexts of the loaded bundle.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [bundle_version, contexts]
+                properties:
+                  bundle_version: { type: string }
+                  contexts:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContextSummary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /healthz:
+    get:
+      tags: [internal]
+      operationId: healthz
+      summary: Liveness
+      x-internal: true
+      security: []
+      responses:
+        '200':
+          description: The process is alive.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { const: ok }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /readyz:
+    get:
+      tags: [internal]
+      operationId: readyz
+      summary: Readiness and states
+      x-internal: true
+      security: []
+      responses:
+        '200':
+          description: Ready to admit reviews.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Readiness' }
+        '503':
+          description: Not ready; the states say why.
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Readiness' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    clientKey:
+      type: http
+      scheme: bearer
+      description: |
+        A client key `areo_<client id>_<secret>`: client id `[a-z0-9]{3,32}`, secret 43 to 128 URL-safe
+        characters (A0004 invariant 2). Scopes, checked by the middleware: `reviews:create`,
+        `reviews:read`, `reviews:read_all`, `reviews:cancel`, `catalog:read`.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 1 to 128 visible ASCII characters, unique per client; expires 24 hours after the review reaches a final status (A0017 invariant 4).
+      schema:
+        type: string
+        pattern: '^[\x21-\x7E]{1,128}$'
+    ReviewId:
+      name: review_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PanelId:
+      name: panel_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    RecordFormat:
+      name: format
+      in: query
+      required: true
+      schema:
+        type: string
+        enum: [markdown, json, committee-session]
+    StatusFilter:
+      name: status
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/ReviewStatus' }
+    Since:
+      name: since
+      in: query
+      required: false
+      description: Reviews created at or after this instant (RFC 3339).
+      schema: { type: string, format: date-time }
+    ReferenceProject:
+      name: reference_project
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/ReferenceLabel' }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque; from `next_cursor` of the previous page, with the same filters.
+      schema: { type: string, minLength: 1, maxLength: 512 }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+  headers:
+    Location:
+      description: '`/v1/reviews/{review_id}`'
+      schema: { type: string }
+    CacheControl:
+      description: Always `no-store`.
+      schema: { type: string, const: no-store }
+    RequestId:
+      description: Equal to the problem's `request_id` on errors.
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds before a retry may succeed, when known (RFC 9110).
+      schema: { type: integer, minimum: 1 }
+    WWWAuthenticate:
+      description: '`Bearer realm="areopagus"`, without error description.'
+      schema: { type: string }
+    Allow:
+      description: Methods allowed on the path (RFC 9110).
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: '`invalid_request`, `invalid_expert_selection`, `idempotency_key_missing`, `idempotency_key_invalid`, `invalid_cursor`.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: '`unauthenticated`: missing, malformed or unknown key, or disabled client.'
+      headers:
+        WWW-Authenticate: { $ref: '#/components/headers/WWWAuthenticate' }
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: '`forbidden`: valid key, scope missing.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: '`not_found`: unknown path, review absent or of another client, unknown panel.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    MethodNotAllowed:
+      description: '`method_not_allowed`: known path, method outside the contract. Returned on every path of this contract.'
+      headers:
+        Allow: { $ref: '#/components/headers/Allow' }
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: '`idempotency_conflict` (same key, different body) or `not_exportable` (`committee-session` of a review not `completed`).'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Gone:
+      description: '`content_purged`: the format needs content removed by retention.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PayloadTooLarge:
+      description: '`payload_too_large`: body, content, question or title above its limit.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnsupportedMediaType:
+      description: '`unsupported_media_type`: body not `application/json`.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: '`artifact_rejected` (with `category`), `request_budget_exceeded`, `panel_budget_exceeded`.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: '`rate_limited`, `client_budget_exceeded` (until the next UTC midnight).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InternalError:
+      description: '`internal_error`; the exception type is in the event only.'
+      headers:
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unavailable:
+      description: '`queue_full`, `observability_unavailable`, `store_unavailable`, `spend_reconciliation_required`, `service_budget_exceeded`.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        Cache-Control: { $ref: '#/components/headers/CacheControl' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Id:
+      type: string
+      pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+    ReviewType:
+      description: Defined by the panel (framing H1); v1 panels use `plan_review`, `pr_review`, `experiment_review`, `general`.
+      type: string
+      pattern: '^[a-z][a-z0-9_]{0,31}$'
+    ReferenceLabel:
+      description: Opaque label, stored and returned, never used to fetch anything (A0011 invariant 8).
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9._#/-]+$'
+    SessionId:
+      type: string
+      pattern: '^[0-9a-f]{8}$'
+    MoneyAmount:
+      description: Decimal string in USD, zero or positive, at most six decimals. No upper bound on the integer part, so that a charge above every cap after a level-3 divergence stays representable (design section 6.1).
+      type: string
+      maxLength: 40
+      pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,6})?$'
+    PositiveMoneyAmount:
+      description: Decimal string in USD, strictly positive, at most six decimals; every representation of zero is refused.
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$'
+      not:
+        pattern: '^0(\.0{1,6})?$'
+    Effort:
+      type: string
+      enum: [low, medium, high, xhigh, max]
+    ReviewStatus:
+      type: string
+      enum: [queued, running, completed, failed, cancelled]
+    Verdict:
+      type: string
+      enum: [PASSED, REJECTED, INCONCLUSIVE]
+    VerdictReason:
+      description: The first condition of the verdict rule that decided the verdict, in the rule's order (A0014; design section 5).
+      type: string
+      enum:
+        - manipulation_attempt
+        - blocker_item
+        - established_blocker_not_dismissed
+        - mapping_defect_on_blocker
+        - consolidator_failed_with_blocker
+        - quorum_not_reached
+        - mandatory_expert_failed
+        - insufficient_evidence
+        - blocker_dismissed
+        - mapping_defect
+        - no_defect
+    Severity:
+      type: string
+      enum: [blocker, major, minor, info]
+    ReviewFailureCode:
+      type: string
+      enum:
+        - interrupted
+        - timeout
+        - budget_exceeded
+        - observability_unavailable
+        - store_unavailable
+        - spend_reconciliation_required
+        - no_expert_succeeded
+        - consolidator_failed
+    ExpertFailureCode:
+      type: string
+      enum:
+        - output_rejected
+        - output_invalid
+        - output_truncated
+        - provider_refusal
+        - provider_error
+        - timeout
+        - request_rejected
+        - model_mismatch
+        - usage_overrun
+        - model_not_allowed
+        - gate_refused
+    AttemptOutcome:
+      type: string
+      enum: [settled, released, unknown, request_rejected, model_mismatch, usage_overrun]
+    CancellationReason:
+      type: string
+      enum: [client_request]
+    ReconciliationStatus:
+      description: For a review, aggregated by priority (pending over reconciled over not_needed), never summed.
+      type: string
+      enum: [not_needed, pending, reconciled]
+    Problem:
+      description: RFC 9457 problem details. No `detail` member, so that no free text can carry content.
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          description: '`https://example.invalid/problems/<code>`: a stable identifier, not a link to fetch.'
+          type: string
+          format: uri
+        title: { type: string, maxLength: 120 }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - invalid_expert_selection
+            - idempotency_key_missing
+            - idempotency_key_invalid
+            - invalid_cursor
+            - unauthenticated
+            - forbidden
+            - not_found
+            - method_not_allowed
+            - idempotency_conflict
+            - not_exportable
+            - content_purged
+            - payload_too_large
+            - unsupported_media_type
+            - artifact_rejected
+            - request_budget_exceeded
+            - panel_budget_exceeded
+            - rate_limited
+            - client_budget_exceeded
+            - internal_error
+            - service_budget_exceeded
+            - queue_full
+            - observability_unavailable
+            - store_unavailable
+            - spend_reconciliation_required
+        request_id: { type: string, maxLength: 64 }
+        reason:
+          description: Fixed per code; for `invalid_request` one of unknown_field, wrong_type, missing_field, invalid_value; for `invalid_expert_selection` one of duplicate, unknown_expert, mandatory_missing, below_quorum.
+          type: string
+          enum:
+            - unknown_field
+            - wrong_type
+            - missing_field
+            - invalid_value
+            - duplicate
+            - unknown_expert
+            - mandatory_missing
+            - below_quorum
+        category:
+          description: Scan refusals only (A0015 invariant 2).
+          type: string
+          enum: [secret_pattern, high_entropy, forbidden_string, delimiter_collision]
+        retry_after_s: { type: integer, minimum: 1 }
+        field:
+          description: JSON Pointer to a property declared by this contract, built from the schema, never from the input. Absent for an unknown property.
+          type: string
+          maxLength: 128
+          pattern: '^(/[a-z_]+|/[0-9]+)+$'
+    Artifact:
+      type: object
+      additionalProperties: false
+      required: [format, title, content]
+      properties:
+        format:
+          type: string
+          enum: [markdown, json, text, diff]
+        title: { type: string, minLength: 1, maxLength: 200 }
+        content:
+          description: At most 256 KiB in UTF-8 (checked in bytes by the server). A `json` artifact must parse.
+          type: string
+          minLength: 1
+          maxLength: 262144
+    Reference:
+      type: object
+      additionalProperties: false
+      properties:
+        project: { $ref: '#/components/schemas/ReferenceLabel' }
+        story: { $ref: '#/components/schemas/ReferenceLabel' }
+        issue: { $ref: '#/components/schemas/ReferenceLabel' }
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [type, panel, context, artifact, question]
+      properties:
+        type: { $ref: '#/components/schemas/ReviewType' }
+        panel: { $ref: '#/components/schemas/Id' }
+        context: { $ref: '#/components/schemas/Id' }
+        artifact: { $ref: '#/components/schemas/Artifact' }
+        question:
+          description: At most 8 KiB in UTF-8.
+          type: string
+          minLength: 1
+          maxLength: 8192
+        reference: { $ref: '#/components/schemas/Reference' }
+        experts:
+          description: |
+            Narrows the experts that run; never the panel's quorum, mandatory experts or verdict rule.
+            Valid only with no duplicate, panel experts only, every mandatory expert, and at least the
+            panel's quorum; with quorum "all", only the whole panel. Otherwise `400 invalid_expert_selection`.
+          type: array
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+        budget_usd:
+          description: Lowers, never raises, a cap (A0014 invariant 4).
+          $ref: '#/components/schemas/PositiveMoneyAmount'
+    Estimate:
+      type: object
+      additionalProperties: false
+      required: [low_usd, high_usd, catalogue_version, price_version, panel, context, experts, input_bounds]
+      properties:
+        low_usd: { $ref: '#/components/schemas/MoneyAmount' }
+        high_usd:
+          description: The worst case the gates would reserve for the whole review.
+          $ref: '#/components/schemas/MoneyAmount'
+        catalogue_version: { type: string }
+        price_version: { type: string }
+        panel: { type: string, description: '`<id>@<version>`' }
+        context: { type: string, description: '`<id>@<version>`' }
+        experts:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        input_bounds:
+          description: The input bound used for each node and model of the estimate, declared fallbacks included (design section 3.4).
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [node, model, input_tokens_bound]
+            properties:
+              node:
+                description: The expert id, or `consolidator`.
+                type: string
+                pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+              model: { type: string }
+              input_tokens_bound: { type: integer, minimum: 1 }
+    Links:
+      type: object
+      additionalProperties: false
+      required: [self]
+      properties:
+        self: { type: string, description: '`/v1/reviews/{review_id}`' }
+    ReviewAccepted:
+      type: object
+      additionalProperties: false
+      required: [review_id, session_id, status, created_at, links, estimate]
+      properties:
+        review_id: { type: string, format: uuid }
+        session_id: { $ref: '#/components/schemas/SessionId' }
+        status:
+          description: The current status; on a replay it may be final.
+          $ref: '#/components/schemas/ReviewStatus'
+        created_at: { type: string, format: date-time }
+        links: { $ref: '#/components/schemas/Links' }
+        estimate: { $ref: '#/components/schemas/Estimate' }
+    MoneyFields:
+      description: Reserved, actual and charged amounts, shared by `Money`, `Cost` and `ModelCall`. `actual_usd` is null whenever one attempt has unresolved usage; `charged_usd` always includes the full amount held against the caps.
+      type: object
+      required: [reserved_usd, actual_usd, charged_usd, reconciliation_status]
+      properties:
+        reserved_usd: { $ref: '#/components/schemas/MoneyAmount' }
+        actual_usd:
+          oneOf:
+            - $ref: '#/components/schemas/MoneyAmount'
+            - type: 'null'
+        charged_usd: { $ref: '#/components/schemas/MoneyAmount' }
+        reconciliation_status: { $ref: '#/components/schemas/ReconciliationStatus' }
+    Money:
+      allOf:
+        - $ref: '#/components/schemas/MoneyFields'
+      type: object
+      unevaluatedProperties: false
+    Usage:
+      type: object
+      additionalProperties: false
+      required: [input_tokens, output_tokens, cache_read_tokens, cache_write_tokens]
+      properties:
+        input_tokens: { type: integer, minimum: 0 }
+        output_tokens: { type: integer, minimum: 0 }
+        cache_read_tokens: { type: integer, minimum: 0 }
+        cache_write_tokens: { type: integer, minimum: 0 }
+    Cost:
+      allOf:
+        - $ref: '#/components/schemas/MoneyFields'
+      type: object
+      unevaluatedProperties: false
+      required: [usage]
+      properties:
+        usage:
+          description: Sum of the attempts' usage; null when one attempt has unknown usage, as `actual_usd` (design section 6.4). Never estimated.
+          oneOf:
+            - $ref: '#/components/schemas/Usage'
+            - type: 'null'
+    ModelCall:
+      description: One model call attempt (A0014 invariant 7).
+      type: object
+      unevaluatedProperties: false
+      allOf:
+        - $ref: '#/components/schemas/MoneyFields'
+      required: [attempt_id, node, attempt, requested_model, returned_model, effort, fallback_used, outcome, catalogue_version, price_version, usage]
+      properties:
+        attempt_id:
+          description: Opaque id of the spend-ledger row of this attempt, also carried by the reservation events; no content.
+          type: string
+          format: uuid
+        node:
+          description: The expert id, or `consolidator`.
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+        attempt: { type: integer, minimum: 1 }
+        requested_model: { type: string }
+        returned_model:
+          description: The model id returned by the provider; null when no response was received.
+          oneOf:
+            - type: string
+            - type: 'null'
+        effort: { $ref: '#/components/schemas/Effort' }
+        fallback_used: { type: boolean }
+        outcome: { $ref: '#/components/schemas/AttemptOutcome' }
+        catalogue_version: { type: string }
+        price_version: { type: string }
+        usage:
+          description: The provider's usage; null when it is unknown (no response, or a response without usage).
+          oneOf:
+            - $ref: '#/components/schemas/Usage'
+            - type: 'null'
+    Versions:
+      type: object
+      additionalProperties: false
+      required: [verdict_rule, panel, context, bundle, catalogue, price, build_sha]
+      properties:
+        verdict_rule: { type: string }
+        panel: { type: string, description: '`<id>@<version>`' }
+        context: { type: string, description: '`<id>@<version>`' }
+        bundle: { type: string }
+        catalogue: { type: string, description: Catalogue version at admission; each call records its own. }
+        price: { type: string }
+        build_sha: { type: string, pattern: '^[0-9a-f]{40}$' }
+    Timing:
+      type: object
+      additionalProperties: false
+      required: [created_at]
+      properties:
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        queued_ms: { type: integer, minimum: 0 }
+        run_ms: { type: integer, minimum: 0 }
+    Failure:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { $ref: '#/components/schemas/ReviewFailureCode' }
+    FailedExpert:
+      type: object
+      additionalProperties: false
+      required: [expert, code]
+      properties:
+        expert: { $ref: '#/components/schemas/Id' }
+        code: { $ref: '#/components/schemas/ExpertFailureCode' }
+    Blocker:
+      description: '`title` and `rationale` are absent after content purge.'
+      type: object
+      additionalProperties: false
+      required: [id, severity, original_severity, raised_by, finding_ids]
+      properties:
+        id: { type: string, pattern: '^B[0-9]{1,3}$' }
+        severity: { $ref: '#/components/schemas/Severity' }
+        original_severity: { $ref: '#/components/schemas/Severity' }
+        raised_by:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        finding_ids:
+          description: Expert finding ids `<expert>-<n>`, assigned by code (A0014).
+          type: array
+          items: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,31}-[0-9]{1,4}$' }
+        category: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 300 }
+        rationale: { type: string, maxLength: 4000 }
+    Review:
+      description: |
+        Full state of a review. The constraints between `status`, `verdict`, `failure` and
+        `cancel_requested` are in `oneOf`. After content purge, `content_purged_at` is set and blocker
+        titles and rationales are absent; verdict, counts, costs and versions remain.
+      type: object
+      additionalProperties: false
+      required: [review_id, session_id, status, type, panel, context, client_id, experts_used, cost, models, versions, timing]
+      properties:
+        review_id: { type: string, format: uuid }
+        session_id: { $ref: '#/components/schemas/SessionId' }
+        status: { $ref: '#/components/schemas/ReviewStatus' }
+        verdict: { $ref: '#/components/schemas/Verdict' }
+        verdict_reason: { $ref: '#/components/schemas/VerdictReason' }
+        failure: { $ref: '#/components/schemas/Failure' }
+        cancel_requested: { type: boolean }
+        cancellation_reason: { $ref: '#/components/schemas/CancellationReason' }
+        type: { $ref: '#/components/schemas/ReviewType' }
+        panel: { $ref: '#/components/schemas/Id' }
+        context: { $ref: '#/components/schemas/Id' }
+        client_id: { type: string, pattern: '^[a-z0-9]{3,32}$' }
+        reference: { $ref: '#/components/schemas/Reference' }
+        experts_used:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        failed_experts:
+          type: array
+          items: { $ref: '#/components/schemas/FailedExpert' }
+        blocker_count: { type: integer, minimum: 0 }
+        blockers:
+          type: array
+          items: { $ref: '#/components/schemas/Blocker' }
+        insufficient_evidence: { type: boolean }
+        cost: { $ref: '#/components/schemas/Cost' }
+        models:
+          type: array
+          items: { $ref: '#/components/schemas/ModelCall' }
+        versions: { $ref: '#/components/schemas/Versions' }
+        timing: { $ref: '#/components/schemas/Timing' }
+        content_purged_at: { type: string, format: date-time }
+      dependentSchemas:
+        content_purged_at:
+          properties:
+            blockers:
+              items: { $ref: '#/components/schemas/PurgedText' }
+      oneOf:
+        - $ref: '#/components/schemas/QueuedConstraint'
+        - $ref: '#/components/schemas/RunningConstraint'
+        - $ref: '#/components/schemas/CompletedConstraint'
+        - $ref: '#/components/schemas/FailedConstraint'
+        - $ref: '#/components/schemas/CancelledConstraint'
+    ReviewSummary:
+      type: object
+      additionalProperties: false
+      required: [review_id, session_id, status, type, panel, reference, cost, timing]
+      properties:
+        review_id: { type: string, format: uuid }
+        session_id: { $ref: '#/components/schemas/SessionId' }
+        status: { $ref: '#/components/schemas/ReviewStatus' }
+        verdict: { $ref: '#/components/schemas/Verdict' }
+        verdict_reason: { $ref: '#/components/schemas/VerdictReason' }
+        failure: { $ref: '#/components/schemas/Failure' }
+        cancel_requested: { type: boolean }
+        cancellation_reason: { $ref: '#/components/schemas/CancellationReason' }
+        type: { $ref: '#/components/schemas/ReviewType' }
+        panel: { $ref: '#/components/schemas/Id' }
+        reference: { $ref: '#/components/schemas/Reference' }
+        cost: { $ref: '#/components/schemas/Money' }
+        timing: { $ref: '#/components/schemas/Timing' }
+      oneOf:
+        - $ref: '#/components/schemas/QueuedConstraint'
+        - $ref: '#/components/schemas/RunningConstraint'
+        - $ref: '#/components/schemas/CompletedConstraint'
+        - $ref: '#/components/schemas/FailedConstraint'
+        - $ref: '#/components/schemas/CancelledConstraint'
+    QueuedConstraint:
+      properties:
+        status: { const: queued }
+        cancel_requested: { const: false }
+      required: [status, cancel_requested]
+      not:
+        anyOf:
+          - required: [verdict]
+          - required: [verdict_reason]
+          - required: [failure]
+          - required: [cancellation_reason]
+    RunningConstraint:
+      properties:
+        status: { const: running }
+      required: [status, cancel_requested]
+      not:
+        anyOf:
+          - required: [verdict]
+          - required: [verdict_reason]
+          - required: [failure]
+          - required: [cancellation_reason]
+    CompletedConstraint:
+      properties:
+        status: { const: completed }
+      required: [status, verdict, verdict_reason]
+      not:
+        anyOf:
+          - required: [failure]
+          - required: [cancel_requested]
+          - required: [cancellation_reason]
+    FailedConstraint:
+      properties:
+        status: { const: failed }
+      required: [status, failure]
+      not:
+        anyOf:
+          - required: [verdict]
+          - required: [verdict_reason]
+          - required: [cancel_requested]
+          - required: [cancellation_reason]
+    CancelledConstraint:
+      properties:
+        status: { const: cancelled }
+      required: [status, cancellation_reason]
+      not:
+        anyOf:
+          - required: [verdict]
+          - required: [verdict_reason]
+          - required: [failure]
+          - required: [cancel_requested]
+    ReviewPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReviewSummary' }
+        next_cursor: { type: string, description: Absent on the last page. }
+    ExpertItem:
+      description: One expert finding; `title` and `detail` are absent after content purge.
+      type: object
+      additionalProperties: false
+      required: [id, severity, category]
+      properties:
+        id: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,31}-[0-9]{1,4}$' }
+        severity: { $ref: '#/components/schemas/Severity' }
+        category:
+          description: '`manipulation_attempt` gives `REJECTED` in code (A0015).'
+          type: string
+          maxLength: 64
+        title: { type: string, maxLength: 300 }
+        detail: { type: string, maxLength: 8000 }
+    ExpertFindings:
+      type: object
+      additionalProperties: false
+      required: [expert, outcome, items]
+      properties:
+        expert: { $ref: '#/components/schemas/Id' }
+        outcome:
+          type: string
+          enum: [succeeded, failed]
+        failure_code: { $ref: '#/components/schemas/ExpertFailureCode' }
+        assessment: { type: string, maxLength: 8000 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ExpertItem' }
+    Dismissal:
+      type: object
+      additionalProperties: false
+      required: [finding_id]
+      properties:
+        finding_id: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,31}-[0-9]{1,4}$' }
+        reason: { type: string, maxLength: 2000 }
+    Consolidation:
+      description: Text fields are absent after content purge.
+      type: object
+      additionalProperties: false
+      required: [outcome, insufficient_evidence, dismissed, mapping_defects]
+      properties:
+        outcome:
+          type: string
+          enum: [succeeded, failed, not_run]
+        insufficient_evidence: { type: boolean }
+        summary: { type: string, maxLength: 8000 }
+        disagreements:
+          type: array
+          items: { type: string, maxLength: 2000 }
+        dismissed:
+          type: array
+          items: { $ref: '#/components/schemas/Dismissal' }
+        mapping_defects:
+          type: array
+          items:
+            type: string
+            enum: [unknown_id, covered_and_dismissed, dismissal_without_reason, blocker_unmapped]
+    Record:
+      description: The detailed record (`format=json`). After content purge, `artifact`, `question` and all text fields are absent and `content_purged_at` is set.
+      type: object
+      additionalProperties: false
+      required: [record_version, review, findings, consolidation]
+      properties:
+        record_version: { const: 1 }
+        review: { $ref: '#/components/schemas/Review' }
+        artifact: { $ref: '#/components/schemas/Artifact' }
+        question: { type: string, maxLength: 8192 }
+        findings:
+          type: array
+          items: { $ref: '#/components/schemas/ExpertFindings' }
+        consolidation: { $ref: '#/components/schemas/Consolidation' }
+        content_purged_at: { type: string, format: date-time }
+      dependentSchemas:
+        content_purged_at:
+          description: After content purge no content field remains, at any depth (A0017 invariant 5).
+          not:
+            anyOf:
+              - required: [artifact]
+              - required: [question]
+          properties:
+            review:
+              required: [content_purged_at]
+            findings:
+              items:
+                not: { required: [assessment] }
+                properties:
+                  items:
+                    items: { $ref: '#/components/schemas/PurgedText' }
+            consolidation:
+              not:
+                anyOf:
+                  - required: [summary]
+                  - required: [disagreements]
+              properties:
+                dismissed:
+                  items: { $ref: '#/components/schemas/PurgedText' }
+      if:
+        required: [review]
+        properties:
+          review: { required: [content_purged_at] }
+      then:
+        required: [content_purged_at]
+    PurgedText:
+      description: Constraint applied after content purge to a blocker, an expert item or a dismissal; its text fields are absent.
+      not:
+        anyOf:
+          - required: [title]
+          - required: [rationale]
+          - required: [detail]
+          - required: [reason]
+    TokenCount:
+      oneOf:
+        - type: integer
+          minimum: 0
+        - type: 'null'
+    StringList:
+      type: array
+      items: { type: string, maxLength: 4000 }
+    CommitteeSession:
+      description: |
+        Mapping of a `completed` review into the current committee's session shape (framing section 4.5,
+        A0014 invariant 8), computed only from the persisted `Record`, so that it is reproducible from the
+        store until content purge. Every field has a source, a deterministic transformation and a value
+        when the source is unavailable (`null` or `[]`): design document section 13. Every `completed`
+        review that the decision table allows can be exported, including one whose consolidator failed.
+        Fields produced only by today's engine are added with explicit empty values once their exact
+        names are confirmed (Story B5); nothing is invented.
+      type: object
+      additionalProperties: false
+      required:
+        - session_id
+        - timestamp
+        - question
+        - session_type
+        - issue_ref
+        - experts_used
+        - expert_versions
+        - model
+        - finops
+        - advisory_only
+        - human_review_required
+        - engine
+        - export_version
+        - expert_opinions
+        - verdict
+      properties:
+        session_id: { $ref: '#/components/schemas/SessionId' }
+        timestamp: { type: string, format: date-time }
+        question: { type: string, maxLength: 8192 }
+        session_type: { $ref: '#/components/schemas/ReviewType' }
+        issue_ref:
+          oneOf:
+            - $ref: '#/components/schemas/ReferenceLabel'
+            - type: 'null'
+        experts_used:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        expert_versions:
+          type: object
+          additionalProperties: { type: string }
+        model:
+          description: The model returned by the provider for the consolidator's last attempt; null when no provider response was received (for example a consolidator timeout after an established blocker, decision row V02). Never the requested model in its place.
+          oneOf:
+            - type: string
+            - type: 'null'
+        finops:
+          type: object
+          additionalProperties: false
+          description: From `review.cost`. Token counts are null when `review.cost.usage` is null (one attempt with unknown usage); they are never estimated.
+          required: [actual_usd, charged_usd, input_tokens, output_tokens, cache_read_tokens]
+          properties:
+            actual_usd:
+              oneOf:
+                - $ref: '#/components/schemas/MoneyAmount'
+                - type: 'null'
+            charged_usd: { $ref: '#/components/schemas/MoneyAmount' }
+            input_tokens: { $ref: '#/components/schemas/TokenCount' }
+            output_tokens: { $ref: '#/components/schemas/TokenCount' }
+            cache_read_tokens: { $ref: '#/components/schemas/TokenCount' }
+        advisory_only: { const: true }
+        human_review_required: { const: true }
+        engine: { const: areopagus }
+        export_version: { const: 1 }
+        expert_opinions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [expert_id, score, confidence, key_findings, evidence_refs, risks, recommendations]
+            properties:
+              expert_id: { $ref: '#/components/schemas/Id' }
+              score:
+                oneOf:
+                  - type: number
+                    minimum: 0
+                    maximum: 10
+                  - type: 'null'
+              confidence:
+                oneOf:
+                  - type: number
+                    minimum: 0
+                    maximum: 1
+                  - type: 'null'
+              key_findings: { $ref: '#/components/schemas/StringList' }
+              evidence_refs: { $ref: '#/components/schemas/StringList' }
+              risks: { $ref: '#/components/schemas/StringList' }
+              recommendations: { $ref: '#/components/schemas/StringList' }
+        verdict:
+          type: object
+          additionalProperties: false
+          required: [status, code, reason, consensus_strength, areas_of_agreement, areas_of_dissent, for, against, blockers, recommendations]
+          properties:
+            status: { $ref: '#/components/schemas/Verdict' }
+            code:
+              description: The verdict rule id, `review.versions.verdict_rule`.
+              type: string
+              maxLength: 64
+            reason: { $ref: '#/components/schemas/VerdictReason' }
+            consensus_strength:
+              oneOf:
+                - type: number
+                  minimum: 0
+                  maximum: 1
+                - type: 'null'
+            areas_of_agreement: { $ref: '#/components/schemas/StringList' }
+            areas_of_dissent: { $ref: '#/components/schemas/StringList' }
+            for: { $ref: '#/components/schemas/StringList' }
+            against: { $ref: '#/components/schemas/StringList' }
+            blockers: { $ref: '#/components/schemas/StringList' }
+            recommendations: { $ref: '#/components/schemas/StringList' }
+    PanelExpert:
+      type: object
+      additionalProperties: false
+      required: [id, role, model, effort, mandatory]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        role: { type: string, maxLength: 200 }
+        model: { type: string }
+        effort: { $ref: '#/components/schemas/Effort' }
+        mandatory: { type: boolean }
+        fallback_model: { type: string }
+    Panel:
+      description: Never prompt text or canaries (A0005 invariant 3).
+      type: object
+      additionalProperties: false
+      required: [id, version, review_types, quorum, experts, consolidator]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { type: integer, minimum: 1 }
+        review_types:
+          type: array
+          items: { $ref: '#/components/schemas/ReviewType' }
+        quorum:
+          oneOf:
+            - const: all
+            - type: integer
+              minimum: 1
+        experts:
+          type: array
+          items: { $ref: '#/components/schemas/PanelExpert' }
+        consolidator:
+          type: object
+          additionalProperties: false
+          required: [model, effort]
+          properties:
+            model: { type: string }
+            effort: { $ref: '#/components/schemas/Effort' }
+    ContextSummary:
+      description: Never the content.
+      type: object
+      additionalProperties: false
+      required: [id, version, size_bytes]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { type: integer, minimum: 1 }
+        size_bytes: { type: integer, minimum: 0 }
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [observability, store, spend]
+      properties:
+        observability:
+          type: string
+          enum: [HEALTHY, DEGRADED, UNAVAILABLE]
+        store:
+          type: string
+          enum: [ok, unavailable]
+        spend:
+          type: string
+          enum: [OK, RECONCILIATION_REQUIRED]

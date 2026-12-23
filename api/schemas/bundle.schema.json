@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/areopagus/schemas/bundle.schema.json",
+  "title": "Areopagus bundle manifest",
+  "description": "The manifest (bundle.yaml, read as JSON data) of the private bundle of panels, prompts and contexts (A0005). It holds composition only: no price, no input bound, no model limit (those live in the approved model catalogue) and no canary (each prompt file carries its own). Rules that JSON Schema cannot express (unique ids, models present in the catalogue (a disabled model is refused by the gate at reservation, not at load), max_tokens within the catalogue limit, supported effort, permitted fallback, quorum within the number of experts, panel cap within the server maximum, confined file paths, one canary per prompt file) are checked by the loader; see documentation/design/areopagus.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "bundle_version", "panels", "contexts"],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this schema.",
+      "const": 1
+    },
+    "bundle_version": {
+      "description": "Version of the bundle, recorded in every review result (A0005 invariant 4).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "panels": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/Panel" }
+    },
+    "contexts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/Context" }
+    }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    },
+    "ModelId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{0,127}$"
+    },
+    "Effort": {
+      "type": "string",
+      "enum": ["low", "medium", "high", "xhigh", "max"]
+    },
+    "PositiveMoneyAmount": {
+      "description": "Decimal string, strictly positive, at most six decimals. Every representation of zero is refused.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,5})(\\.[0-9]{1,6})?$",
+      "not": { "pattern": "^0(\\.0{1,6})?$" }
+    },
+    "RelativePath": {
+      "description": "A path relative to the bundle root. The loader resolves it, symbolic links included, and refuses any path outside the root or that is not a regular file.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._/-]+$"
+    },
+    "MaxTokens": {
+      "description": "Output limit of one call; the loader refuses a value above the catalogue's max_output_tokens for the model.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "Fallback": {
+      "description": "A declared fallback model: a separate node behind its own gate and reservation (A0007 invariant 4, A0016).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "effort", "max_tokens"],
+      "properties": {
+        "model": { "$ref": "#/$defs/ModelId" },
+        "effort": { "$ref": "#/$defs/Effort" },
+        "max_tokens": { "$ref": "#/$defs/MaxTokens" }
+      }
+    },
+    "Expert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "model", "effort", "max_tokens", "prompt_file"],
+      "properties": {
+        "id": {
+          "description": "`consolidator` is reserved for the consolidator node (model calls, estimates, events) and cannot name an expert.",
+          "allOf": [{ "$ref": "#/$defs/Id" }, { "not": { "const": "consolidator" } }]
+        },
+        "role": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "model": { "$ref": "#/$defs/ModelId" },
+        "effort": { "$ref": "#/$defs/Effort" },
+        "max_tokens": { "$ref": "#/$defs/MaxTokens" },
+        "prompt_file": { "$ref": "#/$defs/RelativePath" },
+        "mandatory": { "type": "boolean", "default": false },
+        "fallback": { "$ref": "#/$defs/Fallback" }
+      }
+    },
+    "Consolidator": {
+      "description": "Not selectable by the caller; runs when the review reaches consolidation and its gate passes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "effort", "max_tokens", "prompt_file"],
+      "properties": {
+        "model": { "$ref": "#/$defs/ModelId" },
+        "effort": { "$ref": "#/$defs/Effort" },
+        "max_tokens": { "$ref": "#/$defs/MaxTokens" },
+        "prompt_file": { "$ref": "#/$defs/RelativePath" },
+        "fallback": { "$ref": "#/$defs/Fallback" }
+      }
+    },
+    "Panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "review_types", "verdict_rule", "quorum", "cost_cap_usd", "experts", "consolidator"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "version": { "type": "integer", "minimum": 1 },
+        "review_types": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
+        },
+        "verdict_rule": {
+          "description": "Id of the versioned verdict rule in src/areopagus/engine/ (A0014 invariant 1).",
+          "const": "a0014@1"
+        },
+        "quorum": {
+          "description": "\"all\" (every expert of the panel) or a number of successful experts; never lowered by a caller's expert selection.",
+          "oneOf": [
+            { "const": "all" },
+            { "type": "integer", "minimum": 1, "maximum": 16 }
+          ]
+        },
+        "cost_cap_usd": { "$ref": "#/$defs/PositiveMoneyAmount" },
+        "experts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/Expert" }
+        },
+        "consolidator": { "$ref": "#/$defs/Consolidator" }
+      }
+    },
+    "Context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "files", "max_bytes"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "version": { "type": "integer", "minimum": 1 },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/RelativePath" }
+        },
+        "max_bytes": {
+          "description": "The loader refuses a context larger than this, or larger than the server's context limit.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4194304
+        }
+      }
+    }
+  }
+}
