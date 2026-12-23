@@ -114,7 +114,7 @@ Details and state definitions: `documentation/process/STORY_WORKFLOW.md`.
 11. **Committee PR review** — if a `sensitive` path changed: `/committee-review` with `review_type: pr_review`; the `committee_review` evidence block goes in the PR body.
 12. **CodeRabbit rounds** — `/cr-round`; any change after the reviewed head (other than the dossier's verdict block) invalidates the evidence: back to step 11.
 13. **Owner merge** — the owner checks the committee sessions and squash-merges. The agent never merges.
-14. **Meeting logging and close** — every session of the Story is logged as a meeting; obligations for later Stories are carried; the Story moves to `Done`, then `Closed`.
+14. **Meeting logging and close** — every session of the Story is logged as a meeting; obligations for later Stories are carried; the post-merge actions and acceptance criteria are done; the Story moves to `Closed` (`documentation/process/STORY_WORKFLOW.md`).
 
 ## Critical patterns
 

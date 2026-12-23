@@ -172,7 +172,7 @@ private_file_patterns = [
   '(^|/)local/',
   '(^|/)clients[^/]*\.ya?ml$',
   '(^|/)\.env$',
-  '(^|/)\.env\.(?!example$)[^/]+$',
+  '(^|/)\.env\.[^/]+$',  # every .env.* is private; the example file is env.example (A2)
   '\.(sqlite|sqlite3|db)(-wal|-shm|-journal)?$',
 ]
 # Workflow content that would give the repository a publishing path

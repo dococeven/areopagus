@@ -1,7 +1,10 @@
-# PR guardrails G1-G6 (plan §3.3). Runs scripts/guardrails.py with the policy in
-# .github/guardrails/policy.toml. Never pull_request_target: the PR's code runs
-# with read-only permissions and no secrets.
-# From Story A2 it also evaluates the applicable policy from the base branch.
+# PR guardrails G1-G6. scripts/guardrails_gate.py runs the evaluator and policy of
+# the PR's base commit (applicable) and of its head commit (candidate), each
+# extracted from its own commit, and passes only if both pass (A2 plan §3.3.2).
+# BASE_SHA and HEAD_SHA are the PR's base and head; the synthetic merge commit
+# (GITHUB_SHA) is never used as either. Never pull_request_target: the PR's code
+# runs with read-only permissions and no secrets.
+# Owner checklist for changes to this file: .github/PULL_REQUEST_TEMPLATE.md.
 name: pr-workflow-guardrails
 
 on:
@@ -25,11 +28,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Evaluate G1-G6
+      - name: Evaluate G1-G6 (applicable and candidate)
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 scripts/guardrails.py
+          GUARDRAILS_TIMEOUT: "120"
+        run: python3 scripts/guardrails_gate.py --repo .
