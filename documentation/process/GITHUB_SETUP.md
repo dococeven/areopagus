@@ -111,7 +111,7 @@ It is the only exception to A0010 invariant 3 and A0012 invariants 2–3.
 In this order:
 
 1. **Settings** (owner): **disable** the A2 ruleset (do not delete it); restore the captured values of merge methods, Actions permissions and Dependabot. Never remove a ruleset or a security control that existed before A2; secret scanning and push protection stay on.
-2. **CodeRabbit** (owner): remove this repository from the app's access, or uninstall it.
+2. **CodeRabbit** (owner): remove this repository from the app's access. Uninstall the app only when no other selected repository should keep CodeRabbit: uninstalling removes it from every repository of the installation.
 3. **Repository**: a revert PR of the A2 squash commit, after step 1, so that a broken gate cannot block its own revert.
 4. **Governance wiring** (owner): delete `.governance.mk`; the targets refuse again with `event=gov_refused reason=no_governance_mk`.
 5. **Tracker**: the Story back to In progress, with the reason.
