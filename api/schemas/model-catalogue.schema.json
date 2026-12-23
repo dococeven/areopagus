@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/areopagus/schemas/model-catalogue.schema.json",
+  "title": "Areopagus approved model catalogue",
+  "description": "Server configuration owned by the owner, mounted read-only and reloaded like the client file. It is the only authority on allowed models, reservation prices, verified input bounds, output limits, supported efforts and permitted fallbacks (A0014 invariant 3, plan of CVN-N017-EA-S03 section 3.3.7). A bundle references models by id and cannot change any of these values. Rules that JSON Schema cannot express (unique model ids, fallback targets present in the catalogue, input bound required with the real provider, removal refused while an active bundle references a model) are checked by the loader; see documentation/design/areopagus.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "catalogue_version", "price_version", "models"],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this schema.",
+      "const": 1
+    },
+    "catalogue_version": {
+      "description": "Version of the catalogue, recorded with every reservation.",
+      "$ref": "#/$defs/Version"
+    },
+    "price_version": {
+      "description": "Version of the price table, recorded with every reservation.",
+      "$ref": "#/$defs/Version"
+    },
+    "models": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/Model" }
+    }
+  },
+  "$defs": {
+    "Version": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "ModelId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{0,127}$"
+    },
+    "Effort": {
+      "type": "string",
+      "enum": ["low", "medium", "high", "xhigh", "max"]
+    },
+    "PositiveMoneyAmount": {
+      "description": "Decimal string, strictly positive, at most six decimals. Every representation of zero is refused.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,5})(\\.[0-9]{1,6})?$",
+      "not": { "pattern": "^0(\\.0{1,6})?$" }
+    },
+    "PositiveDecimal": {
+      "description": "Decimal string, strictly positive, at most six decimals.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,5})(\\.[0-9]{1,6})?$",
+      "not": { "pattern": "^0(\\.0{1,6})?$" }
+    },
+    "Prices": {
+      "description": "Reservation prices in USD per million tokens.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "output", "cache_write_5m", "cache_write_1h", "cache_read"],
+      "properties": {
+        "input": { "$ref": "#/$defs/PositiveMoneyAmount" },
+        "output": { "$ref": "#/$defs/PositiveMoneyAmount" },
+        "cache_write_5m": { "$ref": "#/$defs/PositiveMoneyAmount" },
+        "cache_write_1h": { "$ref": "#/$defs/PositiveMoneyAmount" },
+        "cache_read": { "$ref": "#/$defs/PositiveMoneyAmount" }
+      }
+    },
+    "InputBound": {
+      "description": "Verified upper bound of input tokens for a rendered request: tokens_per_byte times the request size in bytes, plus overhead_tokens. Established in Story B2 from the provider's documentation (A0014 invariant 3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens_per_byte", "overhead_tokens", "source", "verified_on"],
+      "properties": {
+        "tokens_per_byte": { "$ref": "#/$defs/PositiveDecimal" },
+        "overhead_tokens": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "verified_on": { "type": "string", "format": "date" }
+      }
+    },
+    "Model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "enabled", "prices_usd_per_mtok", "max_output_tokens", "efforts", "fallbacks_permitted"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ModelId" },
+        "enabled": {
+          "description": "false: no new reservation for this model; it stays in the catalogue for history and cost. A model referenced by an active bundle is disabled, never removed.",
+          "type": "boolean"
+        },
+        "prices_usd_per_mtok": { "$ref": "#/$defs/Prices" },
+        "input_bound": {
+          "description": "Required for any paid call: without it the server accepts the model only with the fake provider.",
+          "$ref": "#/$defs/InputBound"
+        },
+        "max_output_tokens": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "efforts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Effort" }
+        },
+        "fallbacks_permitted": {
+          "description": "Models that a panel may declare as a fallback of this one. Each fallback is a separate node behind its own gate (A0007 invariant 4).",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/ModelId" }
+        }
+      }
+    }
+  }
+}
