@@ -27,7 +27,7 @@ Chain: OpenTelemetry (Python API and SDK, OTLP exporter) → collector → Loki 
 | `rate_limited` | A client rate limit refused a request | `client_id` | A0004; design §2.3 |
 | `client_file_reloaded`, `client_file_refused` | A client file is applied or refused | `outcome`, client count, `code` | A0004 inv. 5 |
 | `catalogue_reloaded`, `catalogue_rejected`, `bundle_rejected` | The model catalogue or the bundle is applied or refused | `code`, failed rule | A0005 inv. 2, A0014 inv. 3; design §8 |
-| `reservation_created`, `reservation_settled`, `reservation_released`, `reservation_unknown`, `reservation_reconciled` | Each spend-ledger transition | `review_id`, `expert`, `model`, `cost_usd`, `code` | A0014 inv. 3, A0017 inv. 2 |
+| `reservation_created`, `reservation_settled`, `reservation_released`, `reservation_unknown`, `reservation_reconciled` | Each spend-ledger transition | `review_id`, `attempt_id`, `expert`, `model`, `cost_usd`, `code` | A0014 inv. 3, A0017 inv. 2 |
 | `request_rejected` | The egress transport refuses a model request before sending | `expert`, `model`, rule | A0007 inv. 4; design §7.3 |
 | `model_mismatch`, `cap_overrun`, `spend_reconciliation_required` | The provider answered with another model or extra usage; charge above a cap; spend state set | `expert`, `model`, `cost_usd` | A0007 inv. 4, A0014 inv. 3; design §6.5, §7.4 |
 | `ledger_recovered` | Start-up recovery of the spend ledger | counts per transition | A0017 inv. 2 |

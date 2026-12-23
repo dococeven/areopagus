@@ -138,9 +138,9 @@ Acceptance (B5): a replay after the panel was removed from the bundle and the ca
 | `running` | forbidden | forbidden | `true` or `false` | forbidden |
 | `completed` | required | forbidden | absent | forbidden |
 | `failed` | forbidden | required | absent | forbidden |
-| `cancelled` | forbidden | forbidden | absent | `client_request` |
+| `cancelled` | forbidden | forbidden | absent | required, `client_request` |
 
-Code enums (contract): `ReviewFailureCode`, `ExpertFailureCode`, `AttemptOutcome`, `CancellationReason`. A cancelled review has no `failure`; a call in flight at the cancel keeps its own `AttemptOutcome`.
+The same constraints apply to `Review` and `ReviewSummary`, which both carry `cancellation_reason`. Code enums (contract): `ReviewFailureCode`, `ExpertFailureCode`, `AttemptOutcome`, `CancellationReason`. A cancelled review has no `failure`; a call in flight at the cancel keeps its own `AttemptOutcome`.
 
 ### 4.2 Cancellation
 
@@ -193,6 +193,16 @@ The rule `a0014@1` (A0014) runs in the `verdict` node, which makes no model call
 | V11 | An expert's output rejected by the screen | That expert `failed` `output_rejected`, counted against the quorum |
 | V12 | Quorum reached, a non-mandatory expert failed, no blocker | Verdict computed, the failure listed; event `review_degraded` |
 | V13 | Invalid expert selection (§3.2) | Refused before admission, `400 invalid_expert_selection`; no review |
+| V14 | Every expert succeeds, quorum reached, the consolidator succeeds; no blocker, no `manipulation_attempt`, no mapping defect, `insufficient_evidence` false | `PASSED` |
+| V15 | The consolidator returns an item of severity `blocker` that no expert raised | `REJECTED` |
+| V16 | The consolidator reports `insufficient_evidence`, no blocker | `INCONCLUSIVE` |
+| V17 | A mapping defect that involves no established blocker (for example an unknown id), no blocker | `INCONCLUSIVE` |
+| V18 | A mapping defect that involves an established blocker (for example a dismissal of an established blocker without a reason, `dismissal_without_reason`) | `REJECTED` |
+| V19 | An established blocker neither covered nor dismissed (`blocker_unmapped`) | `REJECTED` |
+
+Rows V01–V12 reproduce A0014's normative table; V14–V19 make explicit outcomes of A0014's verdict rule (steps 1 to 3) that the table leaves implicit. Every row that ends `completed` (V02, V04–V10, V12, V14–V19) must produce a valid `Review`, `Record` and `committee-session` export (§13); the B3 test of each row validates all three against the contract, V02 included with a consolidator timeout (no provider response, unknown usage) and with a `manipulation_attempt` and no consolidator response.
+
+With the verdict the rule stores `verdict_reason` (`VerdictReason`, required for `completed`, forbidden otherwise): the first condition, in the rule's order, that decided it. `REJECTED`: `manipulation_attempt`, `blocker_item`, `established_blocker_not_dismissed`, `mapping_defect_on_blocker`, `consolidator_failed_with_blocker`. `INCONCLUSIVE`: `quorum_not_reached`, `mandatory_expert_failed`, `insufficient_evidence`, `blocker_dismissed`, `mapping_defect`. `PASSED`: `no_defect`. Each row's test asserts the reason too.
 
 Quorum and mandatory experts are always the panel's (§3.2). Property tests (Hypothesis): no `PASSED` when an established blocker or a `manipulation_attempt` exists; adding a blocker never improves the verdict.
 
@@ -214,9 +224,12 @@ For each model call, the gate reserves, with the catalogue version in force:
 
 ```text
 input_tokens_bound = ceil(tokens_per_byte × bytes(full rendered request)) + overhead_tokens
-reserved_usd       = ceil6( input_tokens_bound × max(input, cache_write_5m, cache_write_1h) / 1e6
+max_input_price    = max(input, cache_write_5m, cache_write_1h, cache_read)
+reserved_usd       = ceil6( input_tokens_bound × max_input_price / 1e6
                           + max_tokens × output / 1e6 )
 ```
+
+Every input token is reserved at the highest of the four input prices, because the catalogue imposes no order between them and the provider decides which tokens are read from or written to the cache. Output, thinking included, is bounded by `max_tokens`. Property (B3, Hypothesis): for every catalogue the schema accepts and every usage within the bounds (`input + cache_read + cache_write ≤ input_tokens_bound`, `output ≤ max_tokens`), `reserved_usd ≥ actual_usd`; a usage beyond the bounds is a level-3 divergence (§7.4), not a normal run. Regression example: prices input 2, output 1, cache write 5 min 3, cache write 1 h 4, cache read 5 (USD per million tokens), 100 000 input tokens read from the cache and no output: actual 0.50, reserved 0.50 (a reservation that ignored `cache_read` would give 0.40).
 
 The full rendered request is the private prompt, the context, the delimiters, the artifact, the question, expert findings for the consolidator, and the structured-output schema (A0014 invariant 3). The reservation is taken against the four caps in one `BEGIN IMMEDIATE` transaction, or the expert or review stops with `budget_exceeded`.
 
@@ -230,8 +243,10 @@ Each attempt records:
 | `actual_usd` | Cost from the provider's usage at the catalogue price; `null` when the usage is unknown |
 | `charged_usd` | Held against the caps: `actual_usd` on a normal settlement; the higher of reserved and actual on `model_mismatch`; `reserved_usd` when the usage is unknown |
 | `reconciliation_status` | `not_needed`, `pending`, `reconciled` |
+| `usage` | The provider's token counts; `null` when the usage is unknown (no response, or a response without usage) |
+| `attempt_id` | The ledger row's opaque id (UUID), exposed in `ModelCall` and carried by the reservation events, so that the record, the ledger and the events can be reconciled |
 
-Aggregation for a review: `reserved_usd` and `charged_usd` are summed; `actual_usd` is the sum only when every attempt has a known actual cost, and `null` otherwise; `reconciliation_status` takes the highest priority present (`pending` over `reconciled` over `not_needed`), never a sum. Dashboards show actual and charged amounts separately.
+Aggregation for a review: `reserved_usd` and `charged_usd` are summed; `actual_usd` is the sum only when every attempt has a known actual cost, and `null` otherwise; `reconciliation_status` takes the highest priority present (`pending` over `reconciled` over `not_needed`), never a sum; `usage` is the sum of the attempts' usage when every attempt's usage is known, and `null` otherwise, like `actual_usd`. No token count is estimated. Dashboards show actual and charged amounts separately.
 
 ### 6.5 Spend state
 
@@ -363,7 +378,7 @@ The events required by the ADRs are in `observability/README.md`, which also lis
 | `retention_purged` | A purge run ends (A0017 inv. 5) | counts per class |
 | `backup_completed`, `backup_failed` | The daily backup ends (A0017 inv. 6) | `duration_ms`, `code` |
 | `ledger_recovered` | Start-up recovery of the ledger (A0017 inv. 2) | counts per transition |
-| `reservation_created`, `reservation_settled`, `reservation_released`, `reservation_unknown`, `reservation_reconciled` | Each ledger transition | `review_id`, `expert`, `model`, `cost_usd`, `code` |
+| `reservation_created`, `reservation_settled`, `reservation_released`, `reservation_unknown`, `reservation_reconciled` | Each ledger transition | `review_id`, `attempt_id`, `expert`, `model`, `cost_usd`, `code` |
 | `request_rejected` | Level 2 refuses a request | `expert`, `model`, rule |
 | `model_mismatch`, `cap_overrun`, `spend_reconciliation_required` | §7.4, §6.5 | `expert`, `model` (bound), `cost_usd` |
 | `idempotency_replayed`, `idempotency_conflict` | §3.3 | `client_id`, `review_id` |
@@ -418,7 +433,7 @@ The sentinel is in every caller-controlled field and in the fake provider's erro
 | S36 | OTLP export failure |
 | S37 | An unhandled exception in a route |
 | S38 | Each record format of a review holding the sentinel (failure fields only; content tables hold content by design) |
-| S39 | A record after content purge |
+| S39 | A record after content purge: no content field at any depth (`artifact`, `question`, `findings[].assessment`, item `title` and `detail`, blocker `title` and `rationale`, consolidation `summary` and `disagreements`, dismissal `reason`), in `json`; `markdown` and `committee-session` answer `410` |
 
 ## 10. Store
 
@@ -434,7 +449,7 @@ One SQLite database through `sqlite3`, WAL, explicit `busy_timeout`, one connect
 | `outbox` | Terminal events: `event_id`, payload without content, delivered flag |
 | `service_state` | Spend state, store state |
 
-Retention (A0017 invariant 5): content 90 days; verdict, counts, categories, costs, metrics and versions two years; idempotency keys as §3.3; backups 30 days.
+Purge removes every content field at once, at every depth (S39), and sets `content_purged_at` on the review; the contract refuses a purged `Record` that still carries one. Retention (A0017 invariant 5): content 90 days; verdict, counts, categories, costs, metrics and versions two years; idempotency keys as §3.3; backups 30 days.
 
 ## 11. Configuration
 
@@ -475,23 +490,34 @@ Recorded on 2026-12-23 for information; B1 and B2 check them again on PyPI and p
 
 Mapping of a `completed` review (A0014 invariant 8). Consumers: the governance tooling's meeting logging (Epic D) and, indirectly, the verdict line of a dossier checked by G3, written by the owner from the export.
 
-| Export field | From the record |
-|---|---|
-| `session_id`, `timestamp` | `review.session_id`, `review.timing.finished_at` |
-| `question` | `question` |
-| `session_type` | `review.type` |
-| `issue_ref` | `review.reference.issue`, or `null` |
-| `experts_used`, `expert_versions` | `review.experts_used`; panel version per expert |
-| `model` | Consolidator's returned model |
-| `finops` | `review.cost`: `actual_usd`, `charged_usd`, tokens |
-| `advisory_only`, `human_review_required` | `true`, `true` |
-| `engine`, `export_version` | `areopagus`, `1` |
-| `expert_opinions[]` | Per expert: `expert_id`; `score`, `confidence` from the expert's structured output or `null`; `key_findings` (item titles), `evidence_refs`, `risks`, `recommendations` from the structured output |
-| `verdict.status` | `review.verdict` |
-| `verdict.code`, `verdict.reason` | Verdict rule id and the rule's reason code (e.g. `established_blocker`) |
-| `verdict.consensus_strength` | From the consolidator, or `null` |
-| `verdict.areas_of_agreement`, `areas_of_dissent`, `for`, `against`, `recommendations` | From the consolidator's structured output |
-| `verdict.blockers` | Blocker titles |
+The export is computed only from the persisted `Record` (tables `reviews`, `review_content`, `ledger`), by a deterministic function, so that it can be reproduced from the store until content purge; after purge it answers `410 content_purged`. A field whose source is absent takes the value of the last column; nothing is invented or estimated. Every `completed` review that §5 allows is exportable, including one whose consolidator failed (V02).
+
+| Export field | Persisted source | Transformation | Value when unavailable |
+|---|---|---|---|
+| `session_id` | `review.session_id` | none | always present |
+| `timestamp` | `review.timing.finished_at` | none | always present for `completed` |
+| `question` | `question` | none | export refused after purge (`410`) |
+| `session_type` | `review.type` | none | always present |
+| `issue_ref` | `review.reference.issue` | none | `null` |
+| `experts_used` | `review.experts_used` | none | always present |
+| `expert_versions` | panel version per expert, from `review.versions.panel` | `{expert_id: "<panel id>@<version>"}` | always present |
+| `model` | `models[]` row of node `consolidator`, last attempt | its `returned_model` | `null` when the consolidator received no provider response or did not run; never the requested model |
+| `finops.actual_usd`, `finops.charged_usd` | `review.cost` | none | `actual_usd` `null` when one attempt has unknown usage (§6.4) |
+| `finops.input_tokens`, `output_tokens`, `cache_read_tokens` | `review.cost.usage` | none | `null` when `review.cost.usage` is `null` |
+| `advisory_only`, `human_review_required`, `engine`, `export_version` | constants | `true`, `true`, `areopagus`, `1` | — |
+| `expert_opinions[].expert_id` | `findings[].expert` | one entry per expert of `experts_used`, failed experts included | — |
+| `expert_opinions[].score`, `confidence` | none in the `Record` | — | `null` |
+| `expert_opinions[].key_findings` | `findings[].items[].title` | in finding-id order | `[]` for a failed expert |
+| `expert_opinions[].evidence_refs`, `risks`, `recommendations` | none in the `Record` | — | `[]` |
+| `verdict.status` | `review.verdict` | none | always present |
+| `verdict.code` | `review.versions.verdict_rule` | none | always present |
+| `verdict.reason` | `review.verdict_reason` | none | always present for `completed` |
+| `verdict.consensus_strength` | none in the `Record` | — | `null` |
+| `verdict.areas_of_agreement`, `for`, `against`, `recommendations` | none in the `Record` | — | `[]` |
+| `verdict.areas_of_dissent` | `consolidation.disagreements` | none | `[]` when the consolidator failed or did not run |
+| `verdict.blockers` | `review.blockers[].title` | in blocker-id order | `[]` when there is no blocker |
+
+A field that has no source today gets one only if a later Story adds it to the persisted `Record` and to this table: a change of `api/openapi.yaml`, a sensitive path. The contract test (A0014 invariant 8) validates the export of every `completed` row of §5 against `CommitteeSession`.
 
 Fields that only today's engine produces (retrieval statistics, dual-model markers) are added with explicit empty values once their exact names are confirmed from a sanitised sample (B5); nothing is invented. Adding them is a change of `api/openapi.yaml`, a sensitive path.
 
@@ -507,4 +533,5 @@ Fields that only today's engine produces (retrieval statistics, dual-model marke
 | The request-key allow list matches the pinned SDK | B2 | A missing key is added by a reviewed change, never by widening the check |
 | Input bound per allowed model | B2 | No paid call without it |
 | Names of the engine-specific `committee-session` fields | B5 | Not exported until confirmed |
+| The structural validation of `api/openapi.yaml` and both schemas, the resolution of every internal `$ref`, the synthetic instances and the contract lint of P15 (plan of A3, §7) become permanent checks | B1 (contract tests in CI) | B1 does not close without them; `openapi-spec-validator` alone is not enough, since it does not report an unresolved internal `$ref` (PR review of A3) |
 | Native structured output through the pinned `langchain-anthropic` | B2 | If unavailable, B2 stops (A0016 invariant 1) |

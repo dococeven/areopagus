@@ -103,6 +103,7 @@ Copy each list into the Story when it is created and into its plan dossier as ac
 - [ ] Sentinel test over all listed channels and injection points (§12 row 15).
 - [ ] Step 2 of the A1 test plan repeated with real code (§12, "Not changed").
 - [ ] Also: the `qa` and hook skip is removed (§2 fact 4); versions re-checked before pinning (§2 fact 6).
+- [ ] Contract checks in CI: structural validation of `api/openapi.yaml` and of both schemas, resolution of every internal `$ref` (not reported by `openapi-spec-validator` alone), synthetic instances, the contract lint and the positive and negative controls of the A3 proofs (PR review of A3, session `10ef2359`).
 
 ### B2
 

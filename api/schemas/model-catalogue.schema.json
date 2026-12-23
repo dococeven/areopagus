@@ -52,7 +52,7 @@
       "not": { "pattern": "^0(\\.0{1,6})?$" }
     },
     "Prices": {
-      "description": "Reservation prices in USD per million tokens.",
+      "description": "Reservation prices in USD per million tokens. No order between them is assumed: the gate reserves every input token at the highest of input, cache_write_5m, cache_write_1h and cache_read, and every output token at output (documentation/design/areopagus.md section 6.3).",
       "type": "object",
       "additionalProperties": false,
       "required": ["input", "output", "cache_write_5m", "cache_write_1h", "cache_read"],

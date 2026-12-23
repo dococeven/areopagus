@@ -576,6 +576,21 @@ components:
     Verdict:
       type: string
       enum: [PASSED, REJECTED, INCONCLUSIVE]
+    VerdictReason:
+      description: The first condition of the verdict rule that decided the verdict, in the rule's order (A0014; design section 5).
+      type: string
+      enum:
+        - manipulation_attempt
+        - blocker_item
+        - established_blocker_not_dismissed
+        - mapping_defect_on_blocker
+        - consolidator_failed_with_blocker
+        - quorum_not_reached
+        - mandatory_expert_failed
+        - insufficient_evidence
+        - blocker_dismissed
+        - mapping_defect
+        - no_defect
     Severity:
       type: string
       enum: [blocker, major, minor, info]
@@ -793,15 +808,23 @@ components:
       unevaluatedProperties: false
       required: [usage]
       properties:
-        usage: { $ref: '#/components/schemas/Usage' }
+        usage:
+          description: Sum of the attempts' usage; null when one attempt has unknown usage, as `actual_usd` (design section 6.4). Never estimated.
+          oneOf:
+            - $ref: '#/components/schemas/Usage'
+            - type: 'null'
     ModelCall:
       description: One model call attempt (A0014 invariant 7).
       type: object
       unevaluatedProperties: false
       allOf:
         - $ref: '#/components/schemas/MoneyFields'
-      required: [node, attempt, requested_model, returned_model, effort, fallback_used, outcome, catalogue_version, price_version, usage]
+      required: [attempt_id, node, attempt, requested_model, returned_model, effort, fallback_used, outcome, catalogue_version, price_version, usage]
       properties:
+        attempt_id:
+          description: Opaque id of the spend-ledger row of this attempt, also carried by the reservation events; no content.
+          type: string
+          format: uuid
         node:
           description: The expert id, or `consolidator`.
           type: string
@@ -818,7 +841,11 @@ components:
         outcome: { $ref: '#/components/schemas/AttemptOutcome' }
         catalogue_version: { type: string }
         price_version: { type: string }
-        usage: { $ref: '#/components/schemas/Usage' }
+        usage:
+          description: The provider's usage; null when it is unknown (no response, or a response without usage).
+          oneOf:
+            - $ref: '#/components/schemas/Usage'
+            - type: 'null'
     Versions:
       type: object
       additionalProperties: false
@@ -886,6 +913,7 @@ components:
         session_id: { $ref: '#/components/schemas/SessionId' }
         status: { $ref: '#/components/schemas/ReviewStatus' }
         verdict: { $ref: '#/components/schemas/Verdict' }
+        verdict_reason: { $ref: '#/components/schemas/VerdictReason' }
         failure: { $ref: '#/components/schemas/Failure' }
         cancel_requested: { type: boolean }
         cancellation_reason: { $ref: '#/components/schemas/CancellationReason' }
@@ -912,6 +940,11 @@ components:
         versions: { $ref: '#/components/schemas/Versions' }
         timing: { $ref: '#/components/schemas/Timing' }
         content_purged_at: { type: string, format: date-time }
+      dependentSchemas:
+        content_purged_at:
+          properties:
+            blockers:
+              items: { $ref: '#/components/schemas/PurgedText' }
       oneOf:
         - $ref: '#/components/schemas/QueuedConstraint'
         - $ref: '#/components/schemas/RunningConstraint'
@@ -927,8 +960,10 @@ components:
         session_id: { $ref: '#/components/schemas/SessionId' }
         status: { $ref: '#/components/schemas/ReviewStatus' }
         verdict: { $ref: '#/components/schemas/Verdict' }
+        verdict_reason: { $ref: '#/components/schemas/VerdictReason' }
         failure: { $ref: '#/components/schemas/Failure' }
         cancel_requested: { type: boolean }
+        cancellation_reason: { $ref: '#/components/schemas/CancellationReason' }
         type: { $ref: '#/components/schemas/ReviewType' }
         panel: { $ref: '#/components/schemas/Id' }
         reference: { $ref: '#/components/schemas/Reference' }
@@ -948,6 +983,7 @@ components:
       not:
         anyOf:
           - required: [verdict]
+          - required: [verdict_reason]
           - required: [failure]
           - required: [cancellation_reason]
     RunningConstraint:
@@ -957,12 +993,13 @@ components:
       not:
         anyOf:
           - required: [verdict]
+          - required: [verdict_reason]
           - required: [failure]
           - required: [cancellation_reason]
     CompletedConstraint:
       properties:
         status: { const: completed }
-      required: [status, verdict]
+      required: [status, verdict, verdict_reason]
       not:
         anyOf:
           - required: [failure]
@@ -975,15 +1012,17 @@ components:
       not:
         anyOf:
           - required: [verdict]
+          - required: [verdict_reason]
           - required: [cancel_requested]
           - required: [cancellation_reason]
     CancelledConstraint:
       properties:
         status: { const: cancelled }
-      required: [status]
+      required: [status, cancellation_reason]
       not:
         anyOf:
           - required: [verdict]
+          - required: [verdict_reason]
           - required: [failure]
           - required: [cancel_requested]
     ReviewPage:
@@ -1067,14 +1106,61 @@ components:
           items: { $ref: '#/components/schemas/ExpertFindings' }
         consolidation: { $ref: '#/components/schemas/Consolidation' }
         content_purged_at: { type: string, format: date-time }
+      dependentSchemas:
+        content_purged_at:
+          description: After content purge no content field remains, at any depth (A0017 invariant 5).
+          not:
+            anyOf:
+              - required: [artifact]
+              - required: [question]
+          properties:
+            review:
+              required: [content_purged_at]
+            findings:
+              items:
+                not: { required: [assessment] }
+                properties:
+                  items:
+                    items: { $ref: '#/components/schemas/PurgedText' }
+            consolidation:
+              not:
+                anyOf:
+                  - required: [summary]
+                  - required: [disagreements]
+              properties:
+                dismissed:
+                  items: { $ref: '#/components/schemas/PurgedText' }
+      if:
+        required: [review]
+        properties:
+          review: { required: [content_purged_at] }
+      then:
+        required: [content_purged_at]
+    PurgedText:
+      description: Constraint applied after content purge to a blocker, an expert item or a dismissal; its text fields are absent.
+      not:
+        anyOf:
+          - required: [title]
+          - required: [rationale]
+          - required: [detail]
+          - required: [reason]
+    TokenCount:
+      oneOf:
+        - type: integer
+          minimum: 0
+        - type: 'null'
     StringList:
       type: array
       items: { type: string, maxLength: 4000 }
     CommitteeSession:
       description: |
         Mapping of a `completed` review into the current committee's session shape (framing section 4.5,
-        A0014 invariant 8). Fields produced only by today's engine are added with explicit empty values
-        once their exact names are confirmed (Story B5); nothing is invented.
+        A0014 invariant 8), computed only from the persisted `Record`, so that it is reproducible from the
+        store until content purge. Every field has a source, a deterministic transformation and a value
+        when the source is unavailable (`null` or `[]`): design document section 13. Every `completed`
+        review that the decision table allows can be exported, including one whose consolidator failed.
+        Fields produced only by today's engine are added with explicit empty values once their exact
+        names are confirmed (Story B5); nothing is invented.
       type: object
       additionalProperties: false
       required:
@@ -1109,11 +1195,14 @@ components:
           type: object
           additionalProperties: { type: string }
         model:
-          description: The consolidator's model as returned by the provider.
-          type: string
+          description: The model returned by the provider for the consolidator's last attempt; null when no provider response was received (for example a consolidator timeout after an established blocker, decision row V02). Never the requested model in its place.
+          oneOf:
+            - type: string
+            - type: 'null'
         finops:
           type: object
           additionalProperties: false
+          description: From `review.cost`. Token counts are null when `review.cost.usage` is null (one attempt with unknown usage); they are never estimated.
           required: [actual_usd, charged_usd, input_tokens, output_tokens, cache_read_tokens]
           properties:
             actual_usd:
@@ -1121,9 +1210,9 @@ components:
                 - $ref: '#/components/schemas/MoneyAmount'
                 - type: 'null'
             charged_usd: { $ref: '#/components/schemas/MoneyAmount' }
-            input_tokens: { type: integer, minimum: 0 }
-            output_tokens: { type: integer, minimum: 0 }
-            cache_read_tokens: { type: integer, minimum: 0 }
+            input_tokens: { $ref: '#/components/schemas/TokenCount' }
+            output_tokens: { $ref: '#/components/schemas/TokenCount' }
+            cache_read_tokens: { $ref: '#/components/schemas/TokenCount' }
         advisory_only: { const: true }
         human_review_required: { const: true }
         engine: { const: areopagus }
@@ -1158,8 +1247,11 @@ components:
           required: [status, code, reason, consensus_strength, areas_of_agreement, areas_of_dissent, for, against, blockers, recommendations]
           properties:
             status: { $ref: '#/components/schemas/Verdict' }
-            code: { type: string, maxLength: 64 }
-            reason: { type: string, maxLength: 4000 }
+            code:
+              description: The verdict rule id, `review.versions.verdict_rule`.
+              type: string
+              maxLength: 64
+            reason: { $ref: '#/components/schemas/VerdictReason' }
             consensus_strength:
               oneOf:
                 - type: number
