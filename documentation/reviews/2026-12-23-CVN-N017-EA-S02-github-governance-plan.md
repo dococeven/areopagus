@@ -192,7 +192,7 @@ No test calls the real model API or needs a real key.
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | Apply the ruleset before or after this PR merges? | **After**: this PR then merges under the same conditions as A1 plus the applicable policy, and the ruleset's first PR is a clean one |
+| Q1 | Apply the ruleset before or after this PR merges? | **Decided 2026-12-23 by the owner: after.** this PR then merges under the same conditions as A1 plus the applicable policy, and the ruleset's first PR is a clean one |
 | Q2 | What does `make obs-check` verify before the service exists (C1)? | The tooling's probe that the observability backend accepts and returns a test event for service `areopagus`; if it cannot, `obs-check` reports `not_deployed` and A2's exit criterion becomes "the probe runs and the backend answers" |
 | Q3 | Push protection at repository level if the settings page requires a paid feature for it? | Keep the user-level push protection and record the gap in `SECURITY.md`; no paid plan for A2 |
 
