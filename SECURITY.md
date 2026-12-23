@@ -28,7 +28,7 @@ Areopagus is internet-facing, spends money on every accepted request, holds a pa
 | Private prompts become public | Bundle outside the public repository; the API never returns prompts; outputs scanned for prompt canaries (A0005) |
 | Isolation failure on the shared cluster | Dedicated namespace; default-deny; hardened pods; isolation test with positive controls (A0003) |
 | An API gateway in front of the service sees dossiers and keys | No gateway (A0004); coarse filtering by the cluster's ingress controller |
-| A pull request weakens the checks that judge it | Applicable policy from the base branch from A2; G5 committee review of sensitive paths; manual owner merge (plan of A1, §3.3) |
+| A pull request weakens the checks that judge it | From A2, `scripts/guardrails_gate.py` requires both the base commit's evaluator and policy (applicable) and the PR's (candidate) to pass; G5 committee review of sensitive paths; owner checklist for control files; manual owner merge (plan of A2, §3.3.2–§3.3.3) |
 
 ## Residual risks accepted
 
@@ -40,7 +40,9 @@ Areopagus is internet-facing, spends money on every accepted request, holds a pa
 | Acceptance or refusal of a submission by the forbidden-strings check is an observable signal | Only a category is returned; per-client rate limits and an alert on repeated `forbidden_string` refusals | A0015 invariant 2 |
 | The repository's forbidden-strings hook is local only (CI cannot hold the private list) and `--no-verify` bypasses it | CodeRabbit instructions and a search before each PR; `secrets_scan` and `private_files` run in CI | Plan of A1, R2 |
 | Claude Code can read `local/` through the shell despite the deny rules (they match command text only) | `local/` holds development copies only, never production keys | Plan of A1, R9 |
-| A PR can edit the workflow file that judges it | From A2 the policy comes from the base branch; the workflow file is caught by its G5 review and the owner's merge until a ruleset can pin it (checked in A2) | Plan of A1, R10 |
+| A PR can edit the workflow file that judges it | Checked in A2 (2026-12-23): "Require workflows to pass" is an organization or enterprise ruleset rule, unavailable on this personal-account repository, so no ruleset can pin the workflow. Mitigation: the gate's applicable evaluation, the G5 review of `.github/` and `scripts/`, checks pinned to GitHub Actions, and the owner checklist of `documentation/process/GITHUB_SETUP.md`. A PR that disables the gate is caught only if the owner applies the checklist | Plans of A1 and A2, R10 |
+| The owner can edit or disable the ruleset (empty bypass list notwithstanding) | Single-owner model; any bypass follows the break-glass procedure and is recorded within one working day | Plan of A2, §3.3.1 |
+| Repository-level push protection, if the settings page does not offer it | User-level push protection remains for pushes to public repositories; the result is recorded in the A2 evidence | Plan of A2, Q3 |
 | Evidence and waiver lines are self-attested until Epic D | CI checks format, Story, reviewed commits, dossier digest and verdict; the owner checks the session exists before merging | Plan of A1, R11; A0012 invariant 3 |
 
 ## Before the first real deployment

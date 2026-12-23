@@ -38,5 +38,11 @@ AREOPAGUS_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$GOV_DIR"
 # The command comes from the owner's private .governance.mk; it is split on
 # spaces on purpose (a program and its fixed arguments).
+if [ "$capability" = obs-check ]; then
+  # The probe id is generated here, not by the tooling, and the answer must
+  # echo it within an outer timeout (A2 plan §3.3.5, §13 C3).
+  # shellcheck disable=SC2086
+  exec python3 "$AREOPAGUS_ROOT/scripts/gov_probe.py" -- $command "$@"
+fi
 # shellcheck disable=SC2086
 exec $command "$@"

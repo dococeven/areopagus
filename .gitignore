@@ -2,7 +2,6 @@
 local/
 .env
 .env.*
-!.env.example
 .forbidden-strings
 .governance.mk
 clients*.yaml

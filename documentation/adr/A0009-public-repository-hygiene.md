@@ -12,7 +12,7 @@ No secret, real host name, cluster name, registry, account identifier, key or pe
 
 ## Invariants
 
-1. `.env`, `local/`, `secrets/` and database files are git-ignored; only `.env.example` with fake values is committed.
+1. `.env`, `local/`, `secrets/` and database files are git-ignored; only `env.example` with fake values is committed (renamed from `.env.example` in A2, so that no `.env.*` file needs an exception).
 2. Pre-commit runs secret detection with a committed baseline, private-key detection and the forbidden-strings hook.
 3. Examples use `example.invalid`.
 4. Test fixtures, including bundles and dossiers, are synthetic *(process: owner review; the forbidden-strings hook and `secrets_scan` catch known private values)*.

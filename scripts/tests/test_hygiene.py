@@ -113,9 +113,10 @@ class PolicyRenderTest(TempTree):
 
 class PrivateFilesTest(unittest.TestCase):
     def test_private_files(self) -> None:
+        # T14 (A2): every .env.* is private, the example file is env.example.
         bad = ["local/bundle/panel.yaml", "deploy/clients.yaml", "x/clients-prod.yml", ".env", "config/.env.prod",
-               "data/areopagus.sqlite", "areopagus.db", "a.sqlite-wal"]
-        good = [".env.example", "documentation/local-files.md", "src/areopagus/clients.py", "localdir/x", "README.md"]
+               ".env.example", ".env.local", "data/areopagus.sqlite", "areopagus.db", "a.sqlite-wal"]
+        good = ["env.example", "documentation/local-files.md", "src/areopagus/clients.py", "localdir/x", "README.md"]
         self.assertEqual(hygiene.check_private_files(ROOT, bad, POLICY), bad)
         self.assertEqual(hygiene.check_private_files(ROOT, good, POLICY), [])
 

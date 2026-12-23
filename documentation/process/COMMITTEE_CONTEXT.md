@@ -1,6 +1,6 @@
 # Areopagus — committee review context
 
-**Context**: `areopagus` · **Version**: 6 · **Date**: 2026-12-22 · **Source**: framing dossier revision 2 and plan of `CVN-N017-EA-S01` revision 6
+**Context**: `areopagus` · **Version**: 7 · **Date**: 2026-12-23 · **Source**: framing dossier revision 2, plan of `CVN-N017-EA-S01` revision 6 and plan of `CVN-N017-EA-S02` revision 2
 
 > **What this file is.** The review context of the Areopagus repository: everything an expert of the committee needs to judge an Areopagus dossier, in one self-contained file. It is given to the committee with each dossier, ahead of it, and it depends on no file of another repository. It is public by construction, like the dossiers (A0012 invariant 4). It is not a context of the service's private bundle (A0005): it describes this repository to its reviewers, and holds no prompt, panel or private reference material.
 >
@@ -44,7 +44,7 @@ The service spends money on every call and holds a paid model API key. Its repos
 
 ### Status
 
-- Epic A (Foundation) has started. Story A1 sets up the repository's governance layer, with **no application code**: governance files, ADRs A0001–A0017, guardrails G1–G6, and a Python CI whose `qa` job is skipped visibly while the repository has neither `pyproject.toml` nor `src/`.
+- Epic A (Foundation) has started. Story A1 (merged) set up the repository's governance layer, with **no application code**: governance files, ADRs A0001–A0017, guardrails G1–G6, and a Python CI whose `qa` job is skipped visibly while the repository has neither `pyproject.toml` nor `src/`.
 - `pyproject.toml`, the lockfile and every runtime dependency arrive in Story B1.
 - Until Epic D, Areopagus's own dossiers are reviewed by the existing committee tooling with this context.
 
@@ -74,7 +74,7 @@ documentation/                   adr, design, process, reviews, runbooks, templa
 
 ### Process
 
-- Story-driven, tracked in OpenProject with identifiers only. One Story in progress at a time.
+- Story-driven, tracked in OpenProject with identifiers only. States (`documentation/process/STORY_WORKFLOW.md`): New, In specification, Specified, In progress, Developed, In testing, Tested, Closed, plus On hold, Test failed, Rejected. One Story at a time in In progress through Tested. A committee `REJECTED` never rejects a Story: a rejected plan returns to In specification, a rejected PR to In progress.
 - A plan dossier is reviewed by the committee before implementation.
 - Every change goes through a PR, squash-merged by the owner. The agent never merges and never pushes to `main`.
 - Guardrails G1–G6 are defined in the plan of A1 (§3.3) and in `.github/guardrails/policy.toml`, the only source of paths and rules:
@@ -83,7 +83,10 @@ documentation/                   adr, design, process, reviews, runbooks, templa
   - **G4**: an ADR change updates the index and this context; a change to the allowed dependencies needs an ADR.
   - **G5**: a PR on a `sensitive` path (all of `src/areopagus/`, `tests/contract/`, `tests/security/`, `api/`, `deploy/`, `.github/`, `.devcontainer/`, `scripts/`, dependency manifests, governance control files, this file, container files) carries a `committee_review` evidence block: session id, `pr_review`, Story id, reviewed base and head SHAs, dossier path and digest, verdict. Any change after the reviewed head other than the dossier's verdict block, or a merge from the base branch, invalidates it. Until Epic D the owner checks that the session exists.
   - **G6**: a dependency change has a `## Dependencies` section.
-  - From A2 the PR is judged by the base branch's policy (applicable) and its own (candidate). A1's PR has no applicable policy (bootstrap exception). Break-glass: owner only, followed by a recorded PR.
+  - From A2 the job `guardrails` runs `scripts/guardrails_gate.py`: the evaluator and policy of the PR's base commit (applicable) and of its head commit (candidate), each extracted from its own commit (never the synthetic merge commit), called only with A1's interface; the gate passes only if both pass, and any error is a failure. A1's PR had no applicable policy (bootstrap exception).
+  - **Residual R10**: on a personal-account repository no ruleset can require a workflow from the default branch, so a PR can still change the workflow that judges it. Mitigation: `.github/` and `scripts/` are `sensitive` (G5), the owner's checklist for control files in the PR template, checks pinned to GitHub Actions, owner merge.
+  - Target settings (`documentation/process/GITHUB_SETUP.md`, applied by the owner after A2 merges): ruleset on `main`, required checks `guardrails`, `repo-hygiene`, `qa` pinned to GitHub Actions in strict mode, squash only, empty bypass list. Break-glass: the owner adds a temporary admin bypass for pull requests only, merges the fix, removes the bypass, and records it in a `chore(break-glass)` PR within one working day.
+  - `make obs-check` is an end-to-end probe: a `governance_probe` event (service `areopagus-governance`) with a caller-generated id, read back from Loki under a timeout; no default success.
 - The committee is advisory; the owner decides and writes any waiver in the dossier: `**Waiver**: <date> · <blocker ids or "INCONCLUSIVE"> · <reason>`, valid for that dossier only.
 
 ## 2. ADRs A0001–A0017

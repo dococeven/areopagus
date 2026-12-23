@@ -6,25 +6,40 @@ The 14 steps of a Story are listed in `CLAUDE.md`; this document defines the sta
 
 ## Rules
 
-- **One Story in progress at a time** (A0010 invariant 4): a Story enters `In progress` only when no other Story is `In progress`.
+- **One Story in progress at a time** (A0010 invariant 4). Operational precision of this workflow: "in progress" covers the states `In progress`, `Developed`, `In testing` and `Tested`; a Story enters `In progress` only when no other Story is in one of them.
 - **State changes go through the governance tooling** (`/story-advance`), each with its verdict and evidence (A0011 invariant 3). A committee session is logged as a meeting before the Story changes state (A0012 invariant 6).
 - **The agent never merges, never pushes to `main`, never writes a waiver.** The owner merges and decides.
 - A PR labelled `docs`, `chore` or `trivial` may have no Story (G1, G2). The labels exempt nothing else: G3–G6 still apply.
 
 ## States
 
-| # | State | Meaning | Entry criteria | Exit criteria |
-|---|---|---|---|---|
-| 1 | `New` | The Story exists | Story created in the tracker under its Epic; GitHub issue with the Story id in its title | Branch created; plan dossier started |
-| 2 | `Planned` | The plan dossier is being written | Branch `<type>/<story-id-lowercase>-<slug>` exists; `make obs-check` passed | Dossier complete per the rules below; question for the committee written |
-| 3 | `Plan in review` | The committee reviews the plan | `plan_review` session started with `COMMITTEE_CONTEXT.md` ahead of the dossier | Verdict block written and session logged as a meeting. `PASSED` or an owner waiver → `Ready`; otherwise → `Planned` |
-| 4 | `Ready` | Implementation is allowed | Verdict `PASSED`, or `REJECTED`/`INCONCLUSIVE` with a complete owner waiver | No other Story `In progress` |
-| 5 | `In progress` | Implementation on the branch | The only Story in progress | PR opened; local checks green |
-| 6 | `In review` | The PR is reviewed | PR open with title, `Story:` line and issue link (G1, G2) | Guardrails and CI green; evidence block valid if a sensitive path changed (G5); CodeRabbit rounds closed; owner squash-merges |
-| 7 | `Done` | Merged into `main` | Owner merge | Every session of the Story logged as a meeting; obligations for later Stories carried into them; issue closed |
-| 8 | `Closed` | Nothing left to do | Exit criteria of `Done` met | — |
+The tracker's Story workflow: eight main states (A0010's "eight states") and three exception states. The state list used before A2 (New, Planned, Plan in review, Ready, In progress, In review, Done, Closed) differed from the tracker's and is replaced by it. Transitions follow the main path in order.
 
-A change of scope during `In progress` or `In review` that departs from the plan returns the Story to `Planned` with an amended dossier.
+| # | State | Entered when | Leaves when |
+|---|---|---|---|
+| 1 | `New` | Story created in the tracker under its Epic; GitHub issue with the Story id in its title | Branch `<type>/<story-id-lowercase>-<slug>` created; `make obs-check` passed |
+| 2 | `In specification` | Plan dossier being written or revised; also after a plan verdict `REJECTED` or `INCONCLUSIVE` | Verdict block written and session logged as a meeting, with `PASSED` or an owner waiver |
+| 3 | `Specified` | Plan verdict `PASSED`, or `REJECTED`/`INCONCLUSIVE` with a complete owner waiver | No other Story in progress (rule above) |
+| 4 | `In progress` | Implementation on the branch has started; also after a PR review `REJECTED` that needs a correction | Implementation complete, local checks green, PR open |
+| 5 | `Developed` | Implementation complete, local checks green, PR open with title, `Story:` line and issue link (G1, G2) | Reviews started |
+| 6 | `In testing` | PR under review: committee `pr_review` when a sensitive path changed, CodeRabbit rounds, owner checklist for control files; a PR review `INCONCLUSIVE` that needs evidence keeps the Story here | Review accepted |
+| 7 | `Tested` | Review accepted, evidence block matches the head (G5), required checks green; ready for the owner's merge | Owner squash-merges, then the post-merge actions are done |
+| 8 | `Closed` | Merged by the owner **and** every post-merge action of the plan done, every acceptance criterion met, and the evidence recorded: every session of the Story logged as a meeting, obligations for later Stories carried, issue closed | — |
+| — | `On hold` | Work suspended by an owner decision, reason recorded | Returns to the state it left |
+| — | `Test failed` | An **unexpected** failure of a required check, a post-merge proof or an acceptance criterion after `Developed`. An outstanding committee review, an expected missing-evidence failure (G5 red until the `pr_review`) or a planned negative test does not trigger it | Returns to `In progress` |
+| — | `Rejected` | The owner abandons the Story, reason recorded | — |
+
+A committee verdict never rejects a Story:
+
+| Event | Transition |
+|---|---|
+| Plan `REJECTED` or `INCONCLUSIVE` | `In specification` (revise and re-run, or owner waiver) |
+| PR review `REJECTED` needing a correction | `In progress` |
+| PR review `INCONCLUSIVE` needing evidence | Stays `In testing` |
+| Unexpected technical failure | `Test failed` |
+| Abandonment decided by the owner | `Rejected` |
+
+A change of scope during `In progress` through `Tested` that departs from the plan returns the Story to `In specification` with an amended dossier.
 
 ## Plan dossier
 
@@ -69,4 +84,4 @@ It covers the named blockers of that dossier only and expires with the Story. G3
 
 ## Break-glass
 
-From A2, if a broken guardrail blocks its own fix, the owner alone may bypass the ruleset for that one merge, followed within one working day by a `chore(break-glass)` PR recording the reason and the bypassed checks. See `GITHUB_SETUP.md`.
+From A2, if a broken required check blocks its own fix, the owner adds a temporary admin bypass for pull requests only, merges the fix, removes the bypass, and records it within one working day in a `chore(break-glass)` PR. See `GITHUB_SETUP.md`.

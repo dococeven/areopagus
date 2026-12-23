@@ -1,6 +1,6 @@
 # Architecture decision records
 
-One file per decision (A0001). Status `draft` until the PR of Story `CVN-N017-EA-S01` merges, then `active`.
+One file per decision (A0001). Status `draft` until the PR of Story `CVN-N017-EA-S01` merges, then `active`. A0009 invariant 1 was amended in wording by `CVN-N017-EA-S02` (example environment file renamed `env.example`).
 CI checks that this list equals the set of `A*.md` files (`adr_index`); a PR that changes an ADR also changes this index and `documentation/process/COMMITTEE_CONTEXT.md` (G4).
 
 | ADR | Title | Status |
